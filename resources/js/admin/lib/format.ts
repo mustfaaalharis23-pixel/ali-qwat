@@ -1,6 +1,6 @@
 /**
  * Numbers, money, and dates as the application writes them: always in English digits, whatever the language,
- * with thousands separators and at most two decimals. Money is in Iraqi dinar unless another currency is given.
+ * with thousands separators and at most two decimals. Money is in US dollars unless another currency is given.
  */
 const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 
@@ -17,10 +17,22 @@ function currencyLabel(currency: string): string {
     return currency === 'USD' ? '$' : currency === 'CNY' ? '¥' : currency;
 }
 
-export function money(value: number | string | null | undefined, currency: 'IQD' | 'USD' | 'CNY' | string = 'IQD'): string {
+const centsFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** An amount of dollars to the cent: a whole amount has no decimals, and any other has two. */
+export function cents(value: number | string | null | undefined): string {
+    if (value === null || value === undefined || value === '') return '—';
+    const parsed = typeof value === 'string' ? Number(value) : value;
+    if (Number.isNaN(parsed)) return String(value);
+    const rounded = Math.round(parsed * 100) / 100;
+    return Number.isInteger(rounded) ? number(rounded, 0) : centsFormat.format(rounded);
+}
+
+export function money(value: number | string | null | undefined, currency: 'IQD' | 'USD' | 'CNY' | string = 'USD'): string {
     if (value === null || value === undefined || value === '') return '—';
     const label = currencyLabel(currency);
-    return currency === 'USD' || currency === 'CNY' ? `${label}${number(value)}` : `${number(value)} ${label}`;
+    if (currency === 'USD') return `${label}${cents(value)}`;
+    return currency === 'CNY' ? `${label}${number(value)}` : `${number(value)} ${label}`;
 }
 
 export function date(value: string | null | undefined): string {

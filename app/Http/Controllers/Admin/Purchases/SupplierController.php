@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\Admin\Purchases\PurchaseInvoiceResource;
 use App\Http\Resources\Admin\Purchases\SupplierResource;
 use App\Invoices\DistributeSupplierPayoff;
+use App\Invoices\YuanBox;
 use App\Metrics\Cards\Suppliers\SupplierDebtMetric;
 use App\Metrics\Cards\Suppliers\SupplierItemsCountMetric;
 use App\Metrics\Cards\Suppliers\SupplierPaidMetric;
@@ -237,6 +238,7 @@ class SupplierController extends Controller
         return response()->json([
             'debt' => $debt,
             'description' => __('filament/resources/supplier.actions.distribute_payoff.debt', ['debt' => "{$formatted->number} {$formatted->currency}"]),
+            'yuan_box' => (new YuanBox)->yuan(),
         ]);
     }
 

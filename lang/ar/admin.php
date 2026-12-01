@@ -23,8 +23,10 @@ return [
         'view' => 'طريقة العرض', 'view_cards' => 'عرض كروت', 'view_table' => 'عرض جدول',
     ],
     'form' => ['choose' => 'اختر…', 'optional' => 'اختياري', 'required' => 'مطلوب', 'none' => 'لا شيء', 'from' => 'من', 'until' => 'إلى'],
+    'date_picker' => ['choose' => 'اختر تاريخ', 'today' => 'اليوم', 'clear' => 'مسح', 'previous_month' => 'الشهر السابق', 'next_month' => 'الشهر الجاي', 'previous_year' => 'السنة السابقة', 'next_year' => 'السنة الجاية', 'months' => 'اختر الشهر'],
     'metrics' => ['example' => 'مثال'],
     'layout' => ['menu' => 'القائمة', 'theme' => 'تبديل الوضع الفاتح أو الداكن', 'logout' => 'تسجيل الخروج', 'search' => 'بحث…', 'command_placeholder' => 'انتقل إلى صفحة…', 'subtitle' => 'لوحة الإدارة', 'theme_light' => 'فاتح', 'theme_dark' => 'داكن', 'theme_system' => 'حسب النظام'],
+    'quick_create' => ['open' => 'جديد', 'title' => 'إنشاء سريع', 'order' => 'طلب جديد', 'purchase_invoice' => 'فاتورة شراء جديدة', 'general_invoice' => 'فاتورة عامة جديدة', 'customer' => 'زبون جديد', 'item' => 'مادة جديدة', 'supplier' => 'مورد جديد', 'container' => 'حاوية جديدة'],
     'login' => [
         'title' => 'تسجيل الدخول', 'subtitle' => 'أهلاً بعودتك. سجّل الدخول للمتابعة.', 'email' => 'البريد الإلكتروني', 'password' => 'كلمة المرور',
         'remember' => 'تذكرني', 'submit' => 'دخول',
@@ -34,6 +36,8 @@ return [
         'go_home' => 'العودة إلى الصفحة الرئيسية',
     ],
     'home' => [
+        'all_pages' => 'كل الصفحات',
+        'dashboards' => 'اللوحات',
         'action_new_order' => 'طلب جديد',
         'action_new_order_hint' => 'بيع من المخزن',
         'action_new_purchase' => 'فاتورة شراء جديدة',

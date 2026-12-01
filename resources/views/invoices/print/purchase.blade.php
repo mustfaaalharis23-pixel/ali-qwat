@@ -3,7 +3,7 @@
     factory, on a clipboard, while they open the cartons and count. So the lines are one table, like the customer's invoice,
     with one row for every line: a small picture, the item's name and the colors of its packet; a small table of its powers
     (in hundreds, as the factories write them) with the packets and dozens of each; then the price of one piece in yuan and
-    the landed price of a piece and a dozen in dinars, with the transport, each with its currency sign so yuan and dinars are
+    the landed price of a piece and a dozen in dollars, with the transport, each with its currency sign so yuan and dollars are
     never mixed up at a glance. The totals of the packets, the cartons, and the price close the sheet, with room for whoever
     received the goods to sign. It prints in black and white as well as in color, runs over pages with the head of the table
     on every page and no row cut in two, and follows the language of the panel.
@@ -662,12 +662,12 @@
                     </td>
                     <td>@if ($line->unit_cost === null)<span class="none">—</span>@else<b class="price num money"><span class="currency">{{ $currency }}</span>{{ $money($line->unit_cost) }}</b>@endif</td>
                     <td>
-                        @if ($line->final_unit_cost_iqd === null)
+                        @if ($line->final_unit_cost_usd === null)
                             <span class="none">—</span>
                         @else
                             <div class="landed">
-                                <span class="pair"><span class="label">{{ __('invoices.purchase_print.piece') }}</span><b class="num money"><span class="currency">{{ $dinar }}</span>{{ $dinars($line->final_unit_cost_iqd) }}</b></span>
-                                <span class="pair"><span class="label">{{ __('invoices.purchase_print.dozen') }}</span><b class="num money"><span class="currency">{{ $dinar }}</span>{{ $dinars($line->final_unit_cost_iqd * $dozen) }}</b></span>
+                                <span class="pair"><span class="label">{{ __('invoices.purchase_print.piece') }}</span><b class="num money"><span class="currency">{{ $dollar }}</span>{{ $pieceDollars($line->final_unit_cost_usd) }}</b></span>
+                                <span class="pair"><span class="label">{{ __('invoices.purchase_print.dozen') }}</span><b class="num money"><span class="currency">{{ $dollar }}</span>{{ $dollars($line->final_unit_cost_usd * $dozen) }}</b></span>
                             </div>
                         @endif
                     </td>

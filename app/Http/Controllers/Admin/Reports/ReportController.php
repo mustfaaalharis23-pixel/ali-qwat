@@ -181,7 +181,7 @@ class ReportController extends Controller
                 'period_profit' => $this->money($summary['period_profit']),
                 'items_profit' => $this->money($summary['items_profit']),
                 'period_sales' => $this->money($summary['period_sales']),
-                'items_sales' => FormattedValue::of($summary['items_sales'], Currency::IraqiDinar)->number,
+                'items_sales' => FormattedValue::of($summary['items_sales'], Currency::UsDollar)->number,
                 'profit_share' => $share($summary['profit_share']),
                 'sales_share' => $share($summary['sales_share']),
                 'items_margin' => $share($summary['items_margin']),
@@ -189,7 +189,7 @@ class ReportController extends Controller
         ];
     }
 
-    private function money(float $value, Currency $currency = Currency::IraqiDinar): string
+    private function money(float $value, Currency $currency = Currency::UsDollar): string
     {
         $formatted = FormattedValue::of($value, $currency);
 

@@ -25,6 +25,8 @@ return [
     ],
     'excel' => [
         'upload' => 'Upload from Excel',
+        'drop_here' => 'Drop the Excel file here',
+        'drop_only_xlsx' => 'Drop one Excel file in XLSX format.',
         'download_template' => 'Download factory template',
         'template_languages' => 'Choose one or more languages for the column headings and instructions.',
         'download_xlsx' => 'Download Excel',

@@ -6,6 +6,7 @@ return [
     'navigation_label' => 'Orders',
 
     'fields' => [
+        'dinar_rate' => 'Exchange rate',
         'cost_price' => 'Cost price',
         'total_cost' => 'Total cost',
         'profit' => 'Profit',
@@ -63,6 +64,10 @@ return [
     'packets_and_pieces' => ':packets packets · :pieces pieces',
 
     'checkout' => [
+        'dinar_rate_unit' => 'thousand IQD',
+        'per_dollar' => '1 $ = :value IQD',
+        'in_dollars' => 'In dollars :amount',
+        'in_dollars_note' => 'in dollars',
         'search' => 'Search for an item',
         'no_results' => 'No matching items',
         'per_dozen' => 'a dozen',
@@ -90,11 +95,16 @@ return [
         'total' => 'Total',
         'discount' => 'Discount',
         'discount_amount' => 'That is :amount',
+        'discount_value' => 'Discount value',
+        'discount_too_big' => 'The discount must be less than the total.',
         'subtotal' => 'Before discount',
         'net_total' => 'Net total',
         'price_by_system' => 'The final price is set by the system at the sale',
+        'rounding_note' => 'Prices in dinars are rounded up to the nearest 250 dinars.',
         'optional' => 'Optional',
         'weekly_payment_hint' => 'How much the customer is expected to pay each week on this order. A reminder only.',
+        'weeks_to_finish' => 'Paid off in :weeks weeks, around :date',
+        'last_payment' => ', the last payment :amount',
         'confirm' => 'Confirm sale',
         'not_enough' => 'Not enough in stock · :packets packets (:dozens dozens) left',
     ],

@@ -268,7 +268,7 @@ class GeneralInvoiceController extends Controller
                 'required',
                 'integer',
                 Rule::exists(GeneralDescription::class, 'id')
-                    ->where(fn ($query) => $query->where('is_purchases_description', false))
+                    ->where(fn ($query) => $query->where('is_purchases_description', false)->where('is_yuan_transfer', false))
                     ->where('type', (string) $request->input('type'))
                     ->whereNull('deleted_at'),
                 function (string $attribute, mixed $value, Closure $fail): void {

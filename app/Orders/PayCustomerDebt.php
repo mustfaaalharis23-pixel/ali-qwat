@@ -44,6 +44,8 @@ class PayCustomerDebt
         Gate::forUser($actor)->authorize('create', CustomerPayment::class);
         Gate::forUser($actor)->authorize('create', Invoice::class);
 
+        $amount = round($amount, 2);
+
         if ($amount <= 0) {
             throw ValidationException::withMessages([
                 'amount' => __('orders.validation.payment_amount_must_be_positive'),
@@ -59,7 +61,7 @@ class PayCustomerDebt
             $debt = (float) $orders->sum('remaining');
 
             if ($amount > $debt + 0.0001) {
-                $formattedDebt = FormattedValue::of($debt, Currency::IraqiDinar);
+                $formattedDebt = FormattedValue::of($debt, Currency::UsDollar);
 
                 throw ValidationException::withMessages([
                     'amount' => __('orders.validation.payment_exceeds_customer_debt', ['debt' => "{$formattedDebt->number} {$formattedDebt->currency}"]),
@@ -98,7 +100,7 @@ class PayCustomerDebt
         Gate::forUser($actor)->authorize('create', CustomerPayment::class);
         Gate::forUser($actor)->authorize('create', Invoice::class);
 
-        $amounts = array_map(fn (mixed $amount): float => (float) $amount, $amounts);
+        $amounts = array_map(fn (mixed $amount): float => round((float) $amount, 2), $amounts);
 
         if ($amounts === [] || collect($amounts)->contains(fn (float $amount): bool => $amount <= 0)) {
             throw ValidationException::withMessages([
@@ -117,7 +119,7 @@ class PayCustomerDebt
                 $this->ensureFitsTheOrder($orders->get((int) $orderId), $amount);
             }
 
-            $payment = $this->recordPayment($actor, $customer, $description, array_sum($amounts), $date, $image, $notes);
+            $payment = $this->recordPayment($actor, $customer, $description, round(array_sum($amounts), 2), $date, $image, $notes);
 
             foreach ($amounts as $orderId => $amount) {
                 CustomerPaymentOrder::create([
@@ -140,6 +142,7 @@ class PayCustomerDebt
      */
     public function downPayment(User $seller, Order $order, float $amount): CustomerPayment
     {
+        $amount = round($amount, 2);
         $description = $this->transferDescription();
 
         return DB::transaction(function () use ($seller, $order, $amount, $description): CustomerPayment {
@@ -195,7 +198,7 @@ class PayCustomerDebt
         }
 
         if ($amount > (float) $order->remaining + 0.0001) {
-            $remaining = FormattedValue::of((float) $order->remaining, Currency::IraqiDinar);
+            $remaining = FormattedValue::of((float) $order->remaining, Currency::UsDollar);
 
             throw ValidationException::withMessages([
                 'orders' => __('orders.validation.payment_exceeds_order_remaining', [
@@ -305,9 +308,9 @@ class PayCustomerDebt
                 break;
             }
 
-            $share = min($left, (float) $order->remaining);
+            $share = round(min($left, (float) $order->remaining), 2);
             $shares[] = ['order' => $order, 'share' => $share];
-            $left -= $share;
+            $left = round($left - $share, 2);
         }
 
         return $shares;

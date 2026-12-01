@@ -82,7 +82,7 @@ class PermissionDiscoveryTest extends TestCase
         $permissions = (new PermissionDiscovery)->discoverInApp();
 
         $this->assertSame(
-            ['financial_dashboard.view', 'financial_dashboard.transfer_cashier_money'],
+            ['financial_dashboard.view', 'financial_dashboard.transfer_cashier_money', 'financial_dashboard.transfer_to_china'],
             $permissions[FinancialDashboard::class],
         );
     }
@@ -130,6 +130,11 @@ class PermissionDiscoveryTest extends TestCase
             'color.update',
             'color.delete',
             'color.restore',
+            'color_set.view',
+            'color_set.create',
+            'color_set.update',
+            'color_set.delete',
+            'color_set.restore',
             'container.view',
             'container.create',
             'container.update',
@@ -201,6 +206,7 @@ class PermissionDiscoveryTest extends TestCase
             'user.restore',
             'financial_dashboard.view',
             'financial_dashboard.transfer_cashier_money',
+            'financial_dashboard.transfer_to_china',
             'invoice_printing.view',
             'monitoring_dashboard.view',
             'lenses.inactive_items_with_stock',

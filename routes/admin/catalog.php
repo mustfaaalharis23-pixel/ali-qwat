@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Admin\Catalog\BatchController;
 use App\Http\Controllers\Admin\Catalog\ColorController;
+use App\Http\Controllers\Admin\Catalog\ColorSetController;
 use App\Http\Controllers\Admin\Catalog\ItemCategoryController;
 use App\Http\Controllers\Admin\Catalog\ItemController;
 use App\Http\Controllers\Admin\Catalog\ItemExcelController;
@@ -12,6 +13,10 @@ use Illuminate\Support\Facades\Route;
 Route::post('colors/{color}/restore', [ColorController::class, 'restore'])->name('colors.restore');
 Route::delete('colors/{color}/force', [ColorController::class, 'forceDelete'])->name('colors.force-delete');
 Route::apiResource('colors', ColorController::class)->except('show');
+
+Route::post('color-sets/{colorSet}/restore', [ColorSetController::class, 'restore'])->whereNumber('colorSet')->name('color-sets.restore');
+Route::delete('color-sets/{colorSet}/force', [ColorSetController::class, 'forceDelete'])->whereNumber('colorSet')->name('color-sets.force-delete');
+Route::apiResource('color-sets', ColorSetController::class)->except('show');
 
 Route::post('lens-powers/{lensPower}/restore', [LensPowerController::class, 'restore'])->name('lens-powers.restore');
 Route::delete('lens-powers/{lensPower}/force', [LensPowerController::class, 'forceDelete'])->name('lens-powers.force-delete');

@@ -8,6 +8,13 @@ import { boot, useI18n } from '../lib/i18n';
 import { useLogout, useSession } from '../lib/session';
 import { Menu, NavIcon, Skeleton } from '../components/ui';
 import { CommandPalette } from './CommandPalette';
+import { QuickCreate } from './QuickCreate';
+
+interface QuickCreateAction {
+    key: string;
+    label: string;
+    path: string;
+}
 
 interface NavItem {
     key: string;
@@ -23,7 +30,7 @@ interface NavGroup {
 }
 
 export function useNavigation() {
-    return useQuery({ queryKey: ['navigation'], queryFn: () => api.get<{ groups: NavGroup[] }>('/navigation'), staleTime: 5 * 60_000 });
+    return useQuery({ queryKey: ['navigation'], queryFn: () => api.get<{ groups: NavGroup[]; quick_create: QuickCreateAction[] }>('/navigation'), staleTime: 5 * 60_000 });
 }
 
 type Theme = 'light' | 'dark' | 'system';
@@ -86,15 +93,16 @@ function Sidebar({ onNavigate, onSearch }: { onNavigate?: () => void; onSearch: 
 
     return (
         <>
-            <div className="px-3 pb-2">
+            <div className="flex items-center gap-2 px-3 pb-2">
                 <button
                     onClick={onSearch}
-                    className="flex h-8.5 w-full items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-faint shadow-[var(--shadow-card)] transition-colors hover:border-line-strong hover:text-muted"
+                    className="flex h-8.5 min-w-0 flex-1 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-faint shadow-[var(--shadow-card)] transition-colors hover:border-line-strong hover:text-muted"
                 >
-                    <Search className="size-3.75" />
-                    <span className="flex-1 text-start">{t('admin.layout.search')}</span>
-                    <kbd dir="ltr" className="rounded border border-line bg-subtle px-1.5 text-[10.5px] font-medium">{isMac ? '⌘K' : 'Ctrl K'}</kbd>
+                    <Search className="size-3.75 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate text-start">{t('admin.layout.search')}</span>
+                    <kbd dir="ltr" className="shrink-0 rounded border border-line bg-subtle px-1.5 text-[10.5px] font-medium">{isMac ? '⌘K' : 'Ctrl K'}</kbd>
                 </button>
+                <QuickCreate />
             </div>
             <nav className="flex flex-1 flex-col gap-4 overflow-y-auto px-3 pt-2 pb-6">
                 {isLoading && (
@@ -280,6 +288,7 @@ export function AppLayout() {
                         <MenuIcon className="size-5" />
                     </button>
                     <span className="flex-1 text-[14px] font-semibold">{boot.appName}</span>
+                    <QuickCreate compact />
                     <button onClick={() => setPalette(true)} className="rounded-md p-1.5 text-muted hover:bg-hover" aria-label={t('admin.layout.search')}>
                         <Search className="size-5" />
                     </button>

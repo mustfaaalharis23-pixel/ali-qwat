@@ -91,6 +91,7 @@ class SupplierApiTest extends TestCase
      */
     public function test_a_payoff_is_distributed_from_the_oldest(): void
     {
+        $this->fundYuanBox();
         $supplier = Supplier::factory()->create();
         $old = $this->debtOf($supplier, 300, '2026-09-01');
         $new = $this->debtOf($supplier, 500, '2026-10-01');

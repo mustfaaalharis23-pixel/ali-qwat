@@ -50,6 +50,8 @@ export interface PurchaseInvoiceRow {
 /** Money of the suppliers is in Chinese yuan. */
 export const yuan = (value: number | string | null | undefined) => (value === null || value === undefined || value === '' ? '—' : `${number(value)} ¥`);
 export const dollars = (value: number | string | null | undefined, decimals = 2) => (value === null || value === undefined || value === '' ? '—' : `${number(value, decimals)} $`);
+/** The dinars stay in the system and are hidden from the screens. Turn this on to show them again. */
+export const SHOW_DINARS: boolean = false;
 export const dinars = (value: number | string | null | undefined) => (value === null || value === undefined || value === '' ? '—' : `${number(value, 0)} IQD`);
 
 /** A number typed in a field, or zero. */

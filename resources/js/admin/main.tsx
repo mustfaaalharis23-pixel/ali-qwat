@@ -5,7 +5,7 @@ import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react
 import { ApiError, setUnauthorizedHandler } from './lib/api';
 import { I18nProvider } from './lib/i18n';
 import { sessionKey } from './lib/session';
-import type { AdminModule } from './lib/modules';
+import { reloadForNewBuild, type AdminModule } from './lib/modules';
 import { AppLayout } from './layout/AppLayout';
 import { FreshOnEveryVisit, RequireUser, Root } from './layout/Root';
 import { LoginPage } from './pages/Login';
@@ -20,6 +20,11 @@ const queryClient = new QueryClient({
         },
     },
     mutationCache: new MutationCache(),
+});
+
+// A file of an older build that is gone reloads the page instead of breaking it (see reloadForNewBuild).
+window.addEventListener('vite:preloadError', (event) => {
+    if (reloadForNewBuild((event as Event & { payload?: unknown }).payload)) event.preventDefault();
 });
 
 setUnauthorizedHandler(() => queryClient.setQueryData(sessionKey, (session: object | undefined) => (session ? { ...session, user: null } : session)));

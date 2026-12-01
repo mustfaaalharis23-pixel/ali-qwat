@@ -17,6 +17,7 @@ return [
     'dozens' => ':count درزن',
 
     'validation' => [
+        'dinar_rate_out_of_the_market' => 'سعر الصرف يكون كم ألف دينار بالـ 100 دولار، بين :min و:max. مثلاً 170 يعني 1 $ = 1,700 دينار.',
         'quantity_not_whole_packets' => 'البيع بالباكيت الكامل بس: كل باكيت :size قطعة.',
         'quantity_must_be_whole_pieces' => 'الكمية لازم تكون قطع كاملة، ما بيها نص قطعة.',
         'item_has_no_packet' => ':item ما إله تعبئة باكيت، فما ينباع.',

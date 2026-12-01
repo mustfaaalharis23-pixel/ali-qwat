@@ -10,6 +10,7 @@ return [
         'delete' => 'حذف',
         'restore' => 'استرجاع',
         'transfer_cashier_money' => 'تحويل أموال الكاشيرية',
+        'transfer_to_china' => 'التحويل للصين',
         'edit_exchange_rate' => 'تعديل سعر صرف اليوان',
     ],
 

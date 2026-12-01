@@ -227,33 +227,35 @@ class PurchaseLineCostsTest extends TestCase
     }
 
     /**
-     * EN: The item's cost is for a dozen: the final dinar cost of a piece on its confirmed purchase × 12, so 1,275 × 12 = 15,300 dinars.
-     *     Changing the invoice's dinar rate from 170 to 160 saves the costs again: a piece is 800 + 400 = 1,200 dinars, a dozen 14,400.
-     * AR: كلفة المادة للدرزن: الكلفة النهائية للقطعة بالدينار بفاتورة شرائها المؤكدة × 12، يعني 1,275 × 12 = 15,300 دينار.
-     *     تغيير سعر الدينار بالفاتورة من 170 لـ 160 يحفظ الكلف من جديد: القطعة تصير 800 + 400 = 1,200 دينار، والدرزن 14,400.
+     * EN: The item's cost is for a dozen: the final dollar cost of a piece on its confirmed purchase × 12, so 0.75 × 12 = 9 $.
+     *     Changing the invoice's hidden dinar rate from 170 to 160 saves the dinar costs again (a piece is 800 + 400 = 1,200 dinars),
+     *     and the item stays 9 $.
+     * AR: كلفة المادة للدرزن: الكلفة النهائية للقطعة بالدولار بفاتورة شرائها المؤكدة × 12، يعني 0.75 × 12 = 9 $.
+     *     تغيير سعر الدينار المخفي بالفاتورة من 170 لـ 160 يحفظ كلف الدينار من جديد (القطعة تصير 800 + 400 = 1,200 دينار)،
+     *     والمادة تبقى 9 $.
      */
-    public function test_item_cost_is_the_final_dinar_cost_and_follows_the_dinar_rate(): void
+    public function test_item_cost_is_the_final_dollar_cost_and_ignores_the_dinar_rate(): void
     {
         $invoice = Invoice::factory()->purchase()->confirmed()->create(['exchange_rate' => 7, 'cbm_price' => 120, 'dinar_rate' => 170]);
         $line = $this->addLine($invoice, pieces: 240, unitCost: 3.5, cartons: 10, cartonCbm: 0.05);
 
-        $this->assertEqualsWithDelta(15300, $line->item->fresh()->cost_price, 0.0001);
+        $this->assertEqualsWithDelta(9, $line->item->fresh()->cost_price, 0.0001);
 
         $invoice->fresh()->update(['dinar_rate' => 160]);
 
         $this->assertEqualsWithDelta(1200, $line->fresh()->final_unit_cost_iqd, 0.0001);
-        $this->assertEqualsWithDelta(14400, $line->item->fresh()->cost_price, 0.0001);
+        $this->assertEqualsWithDelta(9, $line->item->fresh()->cost_price, 0.0001);
     }
 
     /**
      * EN: Changing a saved invoice's yuan rate from 7 to 5 saves the costs again, and the rate is marked as typed by hand.
      *     The line of 240 pieces at 3.5 yuan becomes 0.7 $ a piece and 168 $, which is 1,190 dinars a piece and 285,600 for the line;
-     *     its transport (425 dinars a piece) does not change, so a piece is 1,190 + 425 = 1,615 dinars and the item's dozen 19,380.
-     *     The invoice is then 168 $ and 285,600 dinars.
+     *     its transport (425 dinars, 0.25 $ a piece) does not change, so a piece is 1,190 + 425 = 1,615 dinars, which is 0.95 $,
+     *     and the item's dozen 11.40 $. The invoice is then 168 $ and 285,600 dinars.
      * AR: تغيير سعر اليوان لفاتورة محفوظة من 7 لـ 5 يحفظ الكلف من جديد، والسعر يتعلّم إنه مكتوب باليد.
      *     بند 240 قطعة بـ 3.5 يوان يصير القطعة 0.7 $ والبند 168 $، يعني القطعة 1,190 دينار والبند 285,600؛
-     *     نقله (425 دينار للقطعة) ما يتغيّر، فالقطعة تصير 1,190 + 425 = 1,615 دينار ودرزن المادة 19,380.
-     *     والفاتورة تصير 168 $ و285,600 دينار.
+     *     نقله (425 دينار، 0.25 $ للقطعة) ما يتغيّر، فالقطعة تصير 1,190 + 425 = 1,615 دينار، يعني 0.95 $،
+     *     ودرزن المادة 11.40 $. والفاتورة تصير 168 $ و285,600 دينار.
      */
     public function test_changing_the_exchange_rate_saves_the_costs_again_as_manual(): void
     {
@@ -273,7 +275,7 @@ class PurchaseLineCostsTest extends TestCase
         $this->assertEqualsWithDelta(1190, $line->unit_cost_iqd, 0.0001);
         $this->assertEqualsWithDelta(285600, $line->price_iqd, 0.0001);
         $this->assertEqualsWithDelta(1615, $line->final_unit_cost_iqd, 0.0001);
-        $this->assertEqualsWithDelta(19380, $line->item->fresh()->cost_price, 0.0001);
+        $this->assertEqualsWithDelta(11.4, $line->item->fresh()->cost_price, 0.0001);
 
         $invoice = $invoice->fresh();
         $this->assertEqualsWithDelta(168, $invoice->amount_usd, 0.000001);

@@ -22,6 +22,7 @@ class SystemOptionController extends Controller
 
         $descriptions = GeneralDescription::query()
             ->where('is_purchases_description', false)
+            ->where('is_yuan_transfer', false)
             ->when($request->filled('type'), fn (Builder $query) => $query->where('type', (string) $request->query('type')))
             ->when($request->filled('ids'), fn (Builder $query) => $query->withTrashed()->whereKey((array) $request->query('ids')))
             ->when($search !== '' && ! $request->filled('ids'), fn (Builder $query) => $query->whereLike('name', "%{$search}%", caseSensitive: false))

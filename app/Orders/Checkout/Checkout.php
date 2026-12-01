@@ -19,6 +19,7 @@ class Checkout
      * The sale: checks the customer, the payment type, the items' prices, the down payment, and the weekly payment,
      * then saves the order, its items, and its down payment together, so either all of them are saved or none is.
      * Each item's price is its sale price from the database. The order's discount is spread over its lines once they are saved.
+     * The sale keeps the dollar rate in dinars it was given, or the rate of the last sale, and it must be one the market writes.
      *
      * @throws ValidationException
      */
@@ -28,19 +29,22 @@ class Checkout
         $this->ensureCustomerCanTakeAnOrder($data);
         $this->ensurePaymentTypeIsGiven($data);
 
+        $dinarRate = $data->dinarRate ?? Order::latestDinarRate();
+        Order::ensureDinarRateIsInTheMarket($dinarRate);
+
         $items = $this->soldItems($data);
         $this->ensureItemsCanBeSold($items);
         $this->ensureDownPaymentFits($data, $items);
         $this->ensureWeeklyPaymentFits($data, $items);
 
-        return DB::transaction(function () use ($user, $data, $items): Order {
-            $order = $this->createOrder($user, $data);
+        return DB::transaction(function () use ($user, $data, $items, $dinarRate): Order {
+            $order = $this->createOrder($user, $data, $dinarRate);
 
             foreach ($data->lines as $line) {
                 $this->addLine($order, $items->findOrFail($line->itemId), $line);
             }
 
-            $order->applyDiscount($data->discount);
+            $order->applyDiscount($data->discount, $data->discountDinars);
 
             if ($data->downPayment !== null) {
                 app(PayCustomerDebt::class)->downPayment($user, $order, $data->downPayment);
@@ -116,20 +120,28 @@ class Checkout
     }
 
     /**
-     * What the order comes to: each line's dozens at its item's sale price, less the order's discount.
+     * What the order comes to in dollars, as the order will work it out: each line priced in dinars at the sale's rate
+     * (see Order::lineInDinars()) and back in dollars, less the discount (typed in dinars, or in dollars).
      *
      * @param  Collection<int, Item>  $items
      */
     private function orderAmount(CheckoutData $data, Collection $items): float
     {
-        return array_sum(array_map(
-            function (CheckoutLine $line) use ($items): float {
-                $item = $items->findOrFail($line->itemId);
+        $dinarRate = $data->dinarRate ?? Order::latestDinarRate();
+        $dinarsPerDollar = $dinarRate * 10;
 
-                return (float) $item->sale_price * $line->dozensFor($item);
+        $lines = array_sum(array_map(
+            function (CheckoutLine $line) use ($items, $dinarRate, $dinarsPerDollar): float {
+                $item = $items->findOrFail($line->itemId);
+                $pieces = (int) round($line->dozensFor($item) * Item::PIECES_IN_A_DOZEN);
+
+                return round(Order::lineInDinars((float) $item->sale_price, $pieces, $dinarRate) / $dinarsPerDollar, 2);
             },
             $data->lines,
-        )) - $data->discount;
+        ));
+        $discount = $data->discountDinars !== null ? round($data->discountDinars / $dinarsPerDollar, 2) : $data->discount;
+
+        return round($lines - $discount, 2);
     }
 
     /**
@@ -213,7 +225,7 @@ class Checkout
         }
     }
 
-    private function createOrder(User $user, CheckoutData $data): Order
+    private function createOrder(User $user, CheckoutData $data, float $dinarRate): Order
     {
         return Order::create([
             'customer_id' => $data->customerId,
@@ -224,6 +236,7 @@ class Checkout
             'notes' => $data->notes,
             'down_payment' => $data->downPayment,
             'weekly_payment' => $data->weeklyPayment,
+            'dinar_rate' => $dinarRate,
         ]);
     }
 

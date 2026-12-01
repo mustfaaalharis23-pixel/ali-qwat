@@ -15,6 +15,7 @@ use App\Lenses\ItemsWithoutSupplierLens;
 use App\Lenses\Lens;
 use App\Models\Audit;
 use App\Models\Color;
+use App\Models\ColorSet;
 use App\Models\Container;
 use App\Models\Customer;
 use App\Models\CustomerPayment;
@@ -66,6 +67,7 @@ class NavigationController extends Controller
         ['key' => 'containers', 'group' => 'purchases', 'sort' => 2, 'icon' => 'o-cube', 'model' => Container::class, 'label' => 'container'],
         ['key' => 'suppliers', 'group' => 'purchases', 'sort' => 3, 'icon' => 'o-truck', 'model' => Supplier::class, 'label' => 'supplier'],
         ['key' => 'colors', 'group' => 'items_management', 'sort' => 0, 'icon' => 'o-swatch', 'model' => Color::class, 'label' => 'color'],
+        ['key' => 'color-sets', 'group' => 'items_management', 'sort' => 0, 'icon' => 'o-squares-2x2', 'model' => ColorSet::class, 'label' => 'color_set'],
         ['key' => 'lens-powers', 'group' => 'items_management', 'sort' => 0, 'icon' => 'o-eye', 'model' => LensPower::class, 'label' => 'lens_power'],
         ['key' => 'item-categories', 'group' => 'items_management', 'sort' => 0, 'icon' => 'o-tag', 'model' => ItemCategory::class, 'label' => 'category'],
         ['key' => 'items', 'group' => 'items_management', 'sort' => 1, 'icon' => 'o-cube', 'model' => Item::class, 'label' => 'item'],
@@ -104,11 +106,27 @@ class NavigationController extends Controller
         ['report' => GoldenReport::class, 'group' => 'reports', 'sort' => 203, 'icon' => 'o-trophy'],
     ];
 
+    /**
+     * The "New" menu: what staff start most, most used first.
+     *
+     * @var list<array{key: string, path: string, model: class-string}>
+     */
+    private const QUICK_CREATE = [
+        ['key' => 'order', 'path' => '/orders/create', 'model' => Order::class],
+        ['key' => 'purchase_invoice', 'path' => '/purchase-invoices/create', 'model' => Invoice::class],
+        ['key' => 'general_invoice', 'path' => '/general-invoices/create', 'model' => Invoice::class],
+        ['key' => 'customer', 'path' => '/customers/create', 'model' => Customer::class],
+        ['key' => 'item', 'path' => '/items/create', 'model' => Item::class],
+        ['key' => 'supplier', 'path' => '/suppliers/create', 'model' => Supplier::class],
+        ['key' => 'container', 'path' => '/containers/create', 'model' => Container::class],
+    ];
+
     public function __invoke(): JsonResponse
     {
         $entries = $this->entries()->filter(fn (array $entry): bool => $entry['visible']);
 
         return response()->json([
+            'quick_create' => $this->quickCreate(),
             'groups' => $entries
                 ->groupBy(fn (array $entry): string => (string) $entry['group'])
                 ->map(fn (Collection $items, string $group): array => [
@@ -121,6 +139,24 @@ class NavigationController extends Controller
                 ->values()
                 ->all(),
         ]);
+    }
+
+    /**
+     * Only what this user may list and create, so the menu never offers a page that would then refuse them.
+     *
+     * @return list<array{key: string, label: string, path: string}>
+     */
+    private function quickCreate(): array
+    {
+        return collect(self::QUICK_CREATE)
+            ->filter(fn (array $action): bool => Gate::allows('viewAny', $action['model']) && Gate::allows('create', $action['model']))
+            ->map(fn (array $action): array => [
+                'key' => $action['key'],
+                'label' => __("admin.quick_create.{$action['key']}"),
+                'path' => $action['path'],
+            ])
+            ->values()
+            ->all();
     }
 
     /**

@@ -159,6 +159,7 @@ class ProfitAndLossController extends Controller
                 ['key' => 'unconfirmed_purchases', 'amount' => $value->unconfirmedPurchases],
                 ['key' => 'supplier_balance', 'amount' => -$value->supplierBalance],
                 ['key' => 'accountant_box', 'amount' => $value->accountantBox],
+                ['key' => 'yuan_box', 'amount' => $value->yuanBox],
                 ['key' => 'cash_sales_box', 'amount' => $value->cashSalesBox],
                 ['key' => 'postpaid_sales_box', 'amount' => $value->postpaidSalesBox],
             ],

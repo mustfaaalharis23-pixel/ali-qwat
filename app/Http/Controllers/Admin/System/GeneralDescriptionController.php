@@ -62,6 +62,7 @@ class GeneralDescriptionController extends Controller
     public function update(Request $request, int $description): GeneralDescriptionResource
     {
         $record = $this->find($description);
+        abort_if($record->is_yuan_transfer, 403);
         Gate::authorize('update', $record);
 
         $data = $this->validated($request);
@@ -78,7 +79,7 @@ class GeneralDescriptionController extends Controller
     public function destroy(int $description): JsonResponse
     {
         $record = $this->find($description);
-        abort_if($record->is_purchases_description, 403);
+        abort_if($record->is_purchases_description || $record->is_yuan_transfer, 403);
         Gate::authorize('delete', $record);
 
         $record->delete();
@@ -99,7 +100,7 @@ class GeneralDescriptionController extends Controller
     public function forceDelete(int $description): JsonResponse
     {
         $record = $this->find($description);
-        abort_if($record->is_purchases_description, 403);
+        abort_if($record->is_purchases_description || $record->is_yuan_transfer, 403);
         Gate::authorize('forceDelete', $record);
 
         $record->forceDelete();

@@ -4,7 +4,7 @@ import { toQueryString } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { Button, Modal } from './ui';
 
-export function ExcelTemplateDownload({ endpoint, translationKey, small = false }: { endpoint: string; translationKey: string; small?: boolean }) {
+export function ExcelTemplateDownload({ endpoint, translationKey, small = false, chooseLanguages = true }: { endpoint: string; translationKey: string; small?: boolean; chooseLanguages?: boolean }) {
     const { locale, locales, t } = useI18n();
     const [open, setOpen] = useState(false);
     const [selection, setSelection] = useState<string[] | null>(null);
@@ -15,6 +15,14 @@ export function ExcelTemplateDownload({ endpoint, translationKey, small = false 
         window.location.assign(`/admin-api${endpoint}${toQueryString({ languages: selected })}`);
         setOpen(false);
     };
+
+    if (!chooseLanguages) {
+        return (
+            <Button size={small ? 'sm' : 'md'} icon={<Download className="size-4" />} onClick={() => window.location.assign(`/admin-api${endpoint}`)}>
+                {title}
+            </Button>
+        );
+    }
 
     return (
         <>

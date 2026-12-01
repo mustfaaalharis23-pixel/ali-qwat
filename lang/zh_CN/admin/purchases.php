@@ -25,6 +25,8 @@ return [
     ],
     'excel' => [
         'upload' => '从 Excel 导入',
+        'drop_here' => '将 Excel 文件拖放到这里',
+        'drop_only_xlsx' => '请拖入一个 XLSX 格式的 Excel 文件。',
         'download_template' => '下载工厂模板',
         'template_languages' => '请选择一种或多种语言，用于列标题和填写说明。',
         'download_xlsx' => '下载 Excel',

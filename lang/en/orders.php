@@ -17,6 +17,7 @@ return [
     'dozens' => ':count dozens',
 
     'validation' => [
+        'dinar_rate_out_of_the_market' => 'The exchange rate is the thousands of dinars for 100 dollars, between :min and :max. For example, 170 means 1 $ = 1,700 dinars.',
         'quantity_not_whole_packets' => 'An item is sold by the whole packet only: one packet is :size pieces.',
         'quantity_must_be_whole_pieces' => 'The quantity must be whole pieces: there is no half a piece.',
         'item_has_no_packet' => ':item has no packet size, so it cannot be sold.',

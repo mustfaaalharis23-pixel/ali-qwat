@@ -21,8 +21,12 @@ export function defineModule(module: AdminModule): AdminModule {
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function page<M extends Record<string, any>>(load: () => Promise<M>, name: keyof M & string) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const Lazy = lazy(() => load().then((module) => ({ default: module[name] as ComponentType<any> })));
+    const Lazy = lazy(() =>
+        load()
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            .then((module) => ({ default: module[name] as ComponentType<any> }))
+            .catch((error: unknown) => (reloadForNewBuild(error) ? new Promise<never>(() => {}) : Promise.reject(error))),
+    );
     return function Page(props: Record<string, unknown>) {
         return (
             <Suspense fallback={<PageSpinner />}>
@@ -30,4 +34,28 @@ export function page<M extends Record<string, any>>(load: () => Promise<M>, name
             </Suspense>
         );
     };
+}
+
+const RELOADED_AT = 'admin.reloaded_for_new_build';
+let reloading = false;
+
+/** Whether the browser could not download a file of the build: Chrome, Firefox, and Safari each word it their own way. */
+function isMissingBuildFile(error: unknown): boolean {
+    return error instanceof Error && /dynamically imported module|Importing a module script failed|Unable to preload CSS/i.test(error.message);
+}
+
+/**
+ * After a new build, a page that was already open still asks for the old file names, which are gone. Instead of an error, the page
+ * loads itself again, once, and gets the new names. A second failure within a minute is a real error, so it is shown.
+ * Returns whether the page is reloading.
+ */
+export function reloadForNewBuild(error: unknown): boolean {
+    if (reloading) return true;
+    if (!isMissingBuildFile(error)) return false;
+    if (Date.now() - Number(sessionStorage.getItem(RELOADED_AT) ?? 0) < 60_000) return false;
+
+    reloading = true;
+    sessionStorage.setItem(RELOADED_AT, String(Date.now()));
+    window.location.reload();
+    return true;
 }

@@ -6,7 +6,9 @@ use App\Models\GeneralDescription;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\Order;
+use App\Models\Payoff;
 use App\Models\SpecificDescription;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -36,7 +38,7 @@ use Illuminate\Support\Collection;
 readonly class ProfitAndLoss
 {
     /**
-     * How far the difference is allowed to be from zero and still count as matching: less than one dinar,
+     * How far the difference is allowed to be from zero and still count as matching: less than one dollar,
      * so the rounding of the costs never shows up as a mismatch.
      */
     public const MATCHING_TOLERANCE = 1.0;
@@ -61,9 +63,9 @@ readonly class ProfitAndLoss
     ) {}
 
     /**
-     * The profit and loss of a closed period: a period that has a first and a last moment, such as a report's period.
-     * The value at the start of the period is the value of the company one second before it begins, which is the end
-     * of the day before it.
+     * The profit and loss of a period, such as a report's period. The value at the start of the period is the value of the company
+     * one second before it begins, which is the end of the day before it. A period without a first moment starts before anything
+     * was saved, and one without a last moment ends now.
      */
     public static function for(Period $period, ?Exclusions $exclusions = null): self
     {
@@ -79,8 +81,8 @@ readonly class ProfitAndLoss
             expenseGroups: self::expenseGroups($expenseLines, $exclusions),
             expenseLines: $expenseLines,
             capitalMovement: Invoice::capitalMovement($period),
-            valueAtStart: CompanyValue::at($period->start->subSecond()),
-            valueAtEnd: CompanyValue::at($period->end),
+            valueAtStart: CompanyValue::at($period->start?->subSecond() ?? CarbonImmutable::createFromTimestamp(0)),
+            valueAtEnd: CompanyValue::at($period->end ?? CarbonImmutable::now()),
             exclusions: $exclusions,
         );
     }
@@ -95,7 +97,7 @@ readonly class ProfitAndLoss
     }
 
     /**
-     * The margin the period sold at: how much of every hundred dinars of sales stayed as a profit of the sales.
+     * The margin the period sold at: how much of every hundred dollars of sales stayed as a profit of the sales.
      * The expenses are not in it, because it says what the selling itself earns, not what the company earned.
      */
     public function salesMargin(): float
@@ -129,7 +131,7 @@ readonly class ProfitAndLoss
     }
 
     /**
-     * What the real value is above the computed value. Zero means the report explains every dinar.
+     * What the real value is above the computed value. Zero means the report explains every dollar.
      */
     public function difference(): float
     {
@@ -137,7 +139,7 @@ readonly class ProfitAndLoss
     }
 
     /**
-     * Whether the report matches: the difference is smaller than one dinar.
+     * Whether the report matches: the difference is smaller than one dollar.
      * Only ask it when the statement checks itself.
      */
     public function isMatched(): bool
@@ -190,6 +192,7 @@ readonly class ProfitAndLoss
     {
         $lines = InvoiceItem::query()
             ->whereHas('invoice', fn (Builder $query): Builder => $period->applyTo($query->externalRevenues(), 'date'))
+            ->whereDoesntHave('specificDescription', fn (Builder $query): Builder => $query->withTrashed()->whereNotNull('transfer_type'))
             ->toBase()
             ->selectRaw('specific_description_id, sum(price) as amount')
             ->groupBy('specific_description_id')
@@ -201,14 +204,51 @@ readonly class ProfitAndLoss
             ->whereIn('id', $lines->pluck('specific_description_id'))
             ->pluck('name', 'id');
 
-        return $lines
+        $rows = $lines
             ->map(fn (object $line): array => [
                 'id' => (int) $line->specific_description_id,
                 'name' => (string) $names[$line->specific_description_id],
                 'amount' => (float) $line->amount,
                 'isExcluded' => $exclusions->excludesRevenue((int) $line->specific_description_id),
-            ])
+            ]);
+
+        return self::withSupplierExchangeDifference($rows, Payoff::exchangeDifference($period), $exclusions)
+            ->sortByDesc('amount')
+            ->values()
             ->all();
+    }
+
+    /**
+     * The revenue rows with the exchange difference of the supplier payments added to the exchange difference row, next to the
+     * cashiers': paying a debt with yuan that cost less than it is earned, and with yuan that cost more is lost.
+     *
+     * @param  Collection<int, array{id: int, name: string, amount: float, isExcluded: bool}>  $rows
+     * @return Collection<int, array{id: int, name: string, amount: float, isExcluded: bool}>
+     */
+    private static function withSupplierExchangeDifference(Collection $rows, float $difference, Exclusions $exclusions): Collection
+    {
+        if (abs($difference) < 0.005) {
+            return $rows;
+        }
+
+        $description = SpecificDescription::forExchangeDifference();
+
+        if ($description === null) {
+            return $rows;
+        }
+
+        if ($rows->contains('id', $description->id)) {
+            return $rows->map(fn (array $row): array => $row['id'] === $description->id
+                ? [...$row, 'amount' => round($row['amount'] + $difference, 2)]
+                : $row);
+        }
+
+        return $rows->push([
+            'id' => $description->id,
+            'name' => $description->name,
+            'amount' => $difference,
+            'isExcluded' => $exclusions->excludesRevenue($description->id),
+        ]);
     }
 
     /**

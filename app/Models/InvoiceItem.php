@@ -189,6 +189,7 @@ class InvoiceItem extends BaseModel
     {
         $invoice = Invoice::withTrashed()->findOrFail($this->invoice_id);
         $description = SpecificDescription::withTrashed()->findOrFail($this->specific_description_id);
+        $this->price = $this->price === null ? null : round((float) $this->price, 2);
 
         if ((int) $description->general_description_id !== (int) $invoice->general_description_id) {
             throw ValidationException::withMessages([
@@ -211,6 +212,7 @@ class InvoiceItem extends BaseModel
             $this->price_usd = null;
             $this->transport_cost_usd = null;
             $this->transport_cost_per_piece_usd = null;
+            $this->final_unit_cost_usd = null;
             $this->unit_cost_iqd = null;
             $this->price_iqd = null;
             $this->transport_cost_iqd = null;
@@ -254,8 +256,9 @@ class InvoiceItem extends BaseModel
      * the unit cost of one piece in yuan as typed (its price ÷ its pieces when it was not given), the unit cost and the price in US dollars
      * through the invoice's exchange rate (none without a rate), and the transport cost in US dollars
      * (its CBM × the invoice's price of one CBM, none without that price) and the transport of one piece.
-     * Each dollar cost is also saved in Iraqi dinars through the invoice's dinar rate (none without it), and the final cost
-     * of one piece in dinars is its unit cost plus its transport.
+     * The final cost of one piece in dollars is its unit cost plus its transport, to four decimals: this is what the item costs.
+     * Each dollar cost is also saved in Iraqi dinars through the invoice's dinar rate (none without it). The dinars are hidden
+     * from the screens and do not reach the item's cost.
      */
     protected function applyCosts(Invoice $invoice): void
     {
@@ -270,6 +273,9 @@ class InvoiceItem extends BaseModel
         $this->transport_cost_usd = $invoice->cbm_price !== null ? (float) $this->cbm * $invoice->cbm_price : null;
         $this->transport_cost_per_piece_usd = $this->transport_cost_usd !== null && $this->quantity > 0
             ? $this->transport_cost_usd / $this->quantity
+            : null;
+        $this->final_unit_cost_usd = $this->unit_cost_usd !== null
+            ? round($this->unit_cost_usd + ($this->transport_cost_per_piece_usd ?? 0), 4)
             : null;
 
         $this->applyDinarCosts($invoice->dinarsPerDollar());
@@ -295,7 +301,7 @@ class InvoiceItem extends BaseModel
      * packets × the pieces in a packet at the group's lens power; or, for a line without groups, one batch without a power holding
      * all its pieces. Every batch holds its packets × the pieces of each of the line's colors in a packet, because the colors are
      * chosen once for all the line's packets.
-     * Every batch has the unit price the line was bought at: the final cost of one piece in Iraqi dinars, or, for a line without one,
+     * Every batch has the unit price the line was bought at: the final cost of one piece in dollars, or, for a line without one,
      * its price over its quantity, both without their sign. The batch of a group the line no longer has is removed for good,
      * because a batch is only a copy of the line as it is now.
      * The batches are a copy of the line, so they are saved without an audit. A general invoice line and a deleted line get no batches.
@@ -348,7 +354,7 @@ class InvoiceItem extends BaseModel
     }
 
     /**
-     * The price one piece of this line was bought at: its final cost in Iraqi dinars, or, without one, its price over its quantity,
+     * The price one piece of this line was bought at: its final cost in dollars, or, without one, its price over its quantity,
      * both without their sign. Zero for a line without a quantity.
      */
     protected function unitPurchasePrice(): float
@@ -356,7 +362,7 @@ class InvoiceItem extends BaseModel
         $quantity = (float) $this->quantity;
 
         return match (true) {
-            $this->final_unit_cost_iqd !== null => abs($this->final_unit_cost_iqd),
+            $this->final_unit_cost_usd !== null => abs((float) $this->final_unit_cost_usd),
             $quantity == 0.0 => 0.0,
             default => abs((float) $this->price) / abs($quantity),
         };
@@ -417,6 +423,7 @@ class InvoiceItem extends BaseModel
             'final_unit_cost_iqd' => 'float',
             'transport_cost_usd' => 'float',
             'transport_cost_per_piece_usd' => 'float',
+            'final_unit_cost_usd' => 'float',
             'quantity' => 'float',
             'boxes_count' => 'float',
             'pieces_per_packet' => 'float',

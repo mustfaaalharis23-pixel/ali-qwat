@@ -13,7 +13,6 @@ use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -22,8 +21,10 @@ class TransferCashierMoneyTest extends TestCase
     use RefreshDatabase;
 
     /**
-     * EN: A transfer creates an input invoice on the cashier, with no images, and one line of the amount under the cash transfer description.
-     * AR: التحويل ينشئ فاتورة داخل على الكاشير، بدون صور، وبيها بند واحد بالمبلغ تحت وصف تحويل الكاش.
+     * EN: A transfer moves all the money on the cashier: an input invoice on the cashier, with no images, and one line of the amount
+     *     under the cash transfer description, when the dinars were changed into what they were sold for.
+     * AR: التحويل ينقل كل الفلوس اللي على الكاشير: فاتورة داخل على الكاشير، بدون صور، وبيها بند واحد بالمبلغ تحت وصف تحويل الكاش،
+     *     لمن الدينار يتصرّف بنفس قيمة بيعته.
      */
     public function test_transfer_creates_an_input_invoice_with_one_cash_transfer_line(): void
     {
@@ -32,7 +33,7 @@ class TransferCashierMoneyTest extends TestCase
         $this->sale($cashier, OrderPaymentType::Cash, 1000);
         $description = SpecificDescription::query()->where('transfer_type', OrderPaymentType::Cash)->firstOrFail();
 
-        $invoice = (new TransferCashierMoney)->handle($actor, $cashier, 400, '2026-09-10', 'Evening shift')->fresh();
+        $invoice = (new TransferCashierMoney)->handle($actor, $cashier, 1000, '2026-09-10', 'Evening shift')->fresh();
 
         $this->assertSame(InvoiceType::Input, $invoice->type);
         $this->assertSame($description->general_description_id, $invoice->general_description_id);
@@ -41,35 +42,10 @@ class TransferCashierMoneyTest extends TestCase
         $this->assertSame('2026-09-10', $invoice->date->toDateString());
         $this->assertSame([], $invoice->images);
         $this->assertSame('Evening shift', $invoice->notes);
-        $this->assertEquals(400, $invoice->amount);
+        $this->assertEquals(1000, $invoice->amount);
 
         $this->assertSame(1, $invoice->items()->count());
         $this->assertSame($description->id, $invoice->items()->first()->specific_description_id);
-    }
-
-    /**
-     * EN: An amount more than the money left on the cashier is rejected, and nothing is saved. Only the cashier's own cash sales count,
-     *     minus what was transferred before: another cashier's sales and postpaid sales are not counted.
-     * AR: المبلغ الأكثر من الباقي على الكاشير ينرفض، وما ينحفظ شي. تنحسب بس مبيعات الكاشير نفسه الكاش،
-     *     ناقص اللي تحوّل قبل: مبيعات كاشير ثاني ومبيعات الآجل ما تنحسب.
-     */
-    public function test_amount_more_than_the_money_left_on_the_cashier_is_rejected(): void
-    {
-        $actor = $this->superUser();
-        $cashier = User::factory()->cashier()->create();
-        $this->sale($cashier, OrderPaymentType::Cash, 1000);
-        $this->sale($cashier, OrderPaymentType::Postpaid, 5000);
-        $this->sale(User::factory()->cashier()->create(), OrderPaymentType::Cash, 5000);
-        (new TransferCashierMoney)->handle($actor, $cashier, 800, '2026-09-10');
-
-        try {
-            (new TransferCashierMoney)->handle($actor, $cashier, 201, '2026-09-11');
-            $this->fail('An amount more than the money left on the cashier must be rejected.');
-        } catch (ValidationException) {
-            //
-        }
-
-        $this->assertSame(1, Invoice::query()->revenues()->count());
     }
 
     /**
@@ -111,6 +87,43 @@ class TransferCashierMoneyTest extends TestCase
         }
 
         $this->assertSame(0, Invoice::query()->revenues()->count());
+    }
+
+    /**
+     * EN: The transfer card lists every cashier, even one with nothing on them, and anyone else who holds dinars from a cash sale,
+     *     such as a manager who sold in cash without the cashier flag. A user who only sold postpaid, or sold nothing, is not listed.
+     * AR: بطاقة التحويل تعرض كل كاشير، حتى اللي ما عليه شي، وأي أحد ثاني عليه دينار من بيعة كاش،
+     *     مثل مدير باع كاش وهو مو معلَّم كاشير. اليوزر اللي باع آجل بس، أو ما باع شي، ما يطلع.
+     */
+    public function test_every_cashier_and_anyone_holding_dinars_is_listed(): void
+    {
+        $cashier = User::factory()->cashier()->create(['name' => 'A cashier with nothing']);
+        $manager = User::factory()->create(['name' => 'B manager who sold in cash', 'is_super' => true]);
+        $this->sale($manager, OrderPaymentType::Cash, 1000);
+        $this->sale(User::factory()->create(['name' => 'C postpaid seller']), OrderPaymentType::Postpaid, 1000);
+        User::factory()->create(['name' => 'D sold nothing']);
+
+        $holders = (new TransferCashierMoney)->holders();
+
+        $this->assertSame([$cashier->id, $manager->id], $holders->pluck('id')->all());
+    }
+
+    /**
+     * EN: The dinars on a seller who is not flagged as a cashier are transferred like a cashier's: 1,000 $ sold at 170 and changed
+     *     into 1,000 $ give an invoice of 1,000 $ on that seller, and nothing is left on them.
+     * AR: الدينار اللي على بيّاع مو معلَّم كاشير ينتقل مثل دينار الكاشير: 1,000 $ انباعت بسعر 170 وتصرّفت بـ 1,000 $
+     *     تعطي فاتورة بـ 1,000 $ على هذا البيّاع، وما يبقى عليه شي.
+     */
+    public function test_money_on_a_seller_who_is_not_a_cashier_is_transferred(): void
+    {
+        $seller = User::factory()->create();
+        $this->sale($seller, OrderPaymentType::Cash, 1000);
+
+        $invoice = (new TransferCashierMoney)->handle($this->superUser(), $seller, 1000, '2026-11-30')->fresh();
+
+        $this->assertEquals(1000, $invoice->amount);
+        $this->assertSame($seller->id, $invoice->cashier_id);
+        $this->assertSame(0.0, (new TransferCashierMoney)->dinarsOn($seller));
     }
 
     /**

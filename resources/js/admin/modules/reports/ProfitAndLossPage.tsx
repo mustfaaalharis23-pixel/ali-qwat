@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, Undo2 } from 'lucide-react';
-import { cn, number } from '../../lib/format';
+import { cents, cn, number } from '../../lib/format';
 import { useT } from '../../lib/i18n';
 import { Badge, Button, Empty, Skeleton } from '../../components/ui';
 import { PageHeader } from '../../components/PageHeader';
@@ -62,9 +62,9 @@ interface Statement {
     excel_url: string;
 }
 
-/** An amount the way an accountant reads it: a whole dinar, and a negative between brackets. */
+/** An amount the way an accountant reads it: dollars to the cent, and a negative between brackets. */
 function accounting(amount: number): string {
-    const text = number(Math.round(Math.abs(amount)), 0);
+    const text = cents(Math.abs(amount));
     return amount < 0 ? `(${text})` : text;
 }
 
@@ -181,7 +181,7 @@ function Side({ title, tone, total, children }: { title: string; tone: 'success'
                     <span className={cn('size-2 rounded-full', tone === 'success' ? 'bg-success' : 'bg-danger')} />
                     {title}
                 </span>
-                <span className="text-xs text-muted">{t('metrics.currencies.IQD')}</span>
+                <span className="text-xs text-muted">{t('metrics.currencies.USD')}</span>
             </div>
             <table className="w-full text-sm">
                 <tbody>{children}</tbody>
@@ -239,7 +239,7 @@ function CompanyValueParts({ value }: { value: CompanyValue }) {
                     <tr>
                         <td className="pt-2 font-semibold">{t('filament/reports/profit_and_loss.value.total')}</td>
                         <td className="pt-2 text-end num font-semibold whitespace-nowrap text-info">
-                            {number(Math.round(value.total), 0)} {t('metrics.currencies.IQD')}
+                            {cents(value.total)} {t('metrics.currencies.USD')}
                         </td>
                     </tr>
                 </tfoot>
@@ -424,7 +424,7 @@ export function ProfitAndLossPage() {
                                     <span className="size-2 rounded-full bg-accent" />{t('filament/reports/profit_and_loss.sections.summary')}</span>
                                 <span className="flex items-center gap-2">
                                     {afterExclusions}
-                                    <span className="text-xs text-muted">{t('metrics.currencies.IQD')}</span>
+                                    <span className="text-xs text-muted">{t('metrics.currencies.USD')}</span>
                                 </span>
                             </div>
                             <table className="w-full text-sm">

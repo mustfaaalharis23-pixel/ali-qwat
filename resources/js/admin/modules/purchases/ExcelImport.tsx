@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { CircleCheck, CircleX, FileSpreadsheet, Info, PenLine, TriangleAlert, Zap } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { cn, number } from '../../lib/format';
@@ -76,10 +77,13 @@ const rowsText = (rows: number[]) => (rows.length > 1 && rows.every((row, index)
 export function ExcelImport({ onFill, trigger }: { onFill: (lines: ImportedLine[]) => void; trigger?: (choose: () => void, reading: boolean) => ReactNode }) {
     const t = useT();
     const input = useRef<HTMLInputElement>(null);
+    const dragDepth = useRef(0);
     const [reading, setReading] = useState(false);
+    const [dragging, setDragging] = useState(false);
     const [review, setReview] = useState<{ name: string; result: ExcelResult } | null>(null);
+    const busy = reading || review !== null;
 
-    const read = async (file: File) => {
+    const read = useCallback(async (file: File) => {
         setReading(true);
         try {
             const body = new FormData();
@@ -91,10 +95,70 @@ export function ExcelImport({ onFill, trigger }: { onFill: (lines: ImportedLine[
             setReading(false);
             if (input.current) input.current.value = '';
         }
-    };
+    }, []);
+
+    useEffect(() => {
+        const carriesFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') === true;
+        const isOnFileInput = (event: DragEvent) => event.target instanceof HTMLInputElement && event.target.type === 'file';
+
+        const enter = (event: DragEvent) => {
+            if (!carriesFiles(event)) return;
+            event.preventDefault();
+            dragDepth.current += 1;
+            if (!busy) setDragging(true);
+        };
+        const over = (event: DragEvent) => {
+            if (!carriesFiles(event) || isOnFileInput(event)) return;
+            event.preventDefault();
+            if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+        };
+        const leave = (event: DragEvent) => {
+            if (!carriesFiles(event)) return;
+            dragDepth.current = Math.max(0, dragDepth.current - 1);
+            if (dragDepth.current === 0) setDragging(false);
+        };
+        const drop = (event: DragEvent) => {
+            dragDepth.current = 0;
+            setDragging(false);
+            if (!carriesFiles(event) || isOnFileInput(event)) return;
+            event.preventDefault();
+            if (busy) return;
+
+            const files = Array.from(event.dataTransfer?.files ?? []);
+            if (files.length !== 1 || !files[0].name.toLowerCase().endsWith('.xlsx')) {
+                toast.error(t('admin/purchases.excel.drop_only_xlsx'));
+                return;
+            }
+            void read(files[0]);
+        };
+
+        window.addEventListener('dragenter', enter);
+        window.addEventListener('dragover', over);
+        window.addEventListener('dragleave', leave);
+        window.addEventListener('drop', drop);
+
+        return () => {
+            window.removeEventListener('dragenter', enter);
+            window.removeEventListener('dragover', over);
+            window.removeEventListener('dragleave', leave);
+            window.removeEventListener('drop', drop);
+        };
+    }, [busy, read, t]);
 
     return (
         <>
+            {dragging &&
+                createPortal(
+                    <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6 backdrop-blur-sm">
+                        <div className="flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-accent bg-surface px-10 py-8 text-center shadow-xl">
+                            <span className="flex size-12 items-center justify-center rounded-xl bg-accent text-white">
+                                <FileSpreadsheet className="size-6" />
+                            </span>
+                            <p className="text-base font-semibold">{t('admin/purchases.excel.drop_here')}</p>
+                        </div>
+                    </div>,
+                    document.body,
+                )}
             <input
                 ref={input}
                 type="file"
@@ -109,7 +173,7 @@ export function ExcelImport({ onFill, trigger }: { onFill: (lines: ImportedLine[
                 trigger(() => input.current?.click(), reading)
             ) : (
                 <div className="flex flex-wrap gap-2">
-                    <ExcelTemplateDownload endpoint="/purchase-invoices/excel/template" translationKey="admin/purchases.excel" small />
+                    <ExcelTemplateDownload endpoint="/purchase-invoices/excel/template" translationKey="admin/purchases.excel" small chooseLanguages={false} />
                     <Button size="sm" icon={<FileSpreadsheet className="size-4" />} loading={reading} onClick={() => input.current?.click()}>
                         {t('admin/purchases.excel.upload')}
                     </Button>
@@ -509,7 +573,7 @@ export function EntryChoice({ onFill, onManual }: { onFill: (lines: ImportedLine
                             points={[label('excel_point_1'), label('excel_point_2'), label('excel_point_3')]}
                             action={
                                 <div className="flex flex-wrap gap-2">
-                                    <ExcelTemplateDownload endpoint="/purchase-invoices/excel/template" translationKey="admin/purchases.excel" />
+                                    <ExcelTemplateDownload endpoint="/purchase-invoices/excel/template" translationKey="admin/purchases.excel" chooseLanguages={false} />
                                     <Button variant="primary" icon={<FileSpreadsheet className="size-4" />} loading={reading} onClick={choose}>
                                         {label('excel_action')}
                                     </Button>

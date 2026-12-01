@@ -1,6 +1,7 @@
 export * from './Button';
 export * from './Spinner';
 export * from './Field';
+export * from './DateInput';
 export * from './Card';
 export * from './Badge';
 export * from './Modal';

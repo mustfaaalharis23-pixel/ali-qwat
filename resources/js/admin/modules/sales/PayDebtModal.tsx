@@ -5,7 +5,7 @@ import { api, ApiError } from '../../lib/api';
 import { cn, date as formatDate, money, number } from '../../lib/format';
 import { useSave } from '../../lib/form';
 import { useT } from '../../lib/i18n';
-import { Button, Field, Input, Modal, Select, Skeleton, Textarea } from '../../components/ui';
+import { Button, DateInput, Field, Input, Modal, Select, Skeleton, Textarea } from '../../components/ui';
 import { useImageEditor } from '../../components/ImageEditor';
 
 interface FormOrder {
@@ -46,7 +46,7 @@ const amountOf = (value: string | undefined) => Math.max(Number((value ?? '').re
 
 /**
  * The payment window (the panel's pay debt action): one amount for each order the customer still owes on, each with a button that
- * fills what is left on it in whole dinars, a preview of the debt, what is being paid, and what remains, then the date, a receipt image, and notes.
+ * fills what is left on it to the cent, a preview of the debt, what is being paid, and what remains, then the date, a receipt image, and notes.
  * Opened on a customer it pays that customer's orders; opened on an order, only that order; opened with neither, it asks for the customer.
  * Once recorded, the receipt can be printed from the window.
  */
@@ -159,18 +159,22 @@ export function PayDebtModal({ customerId, orderId, onClose }: { customerId?: nu
                                 <div className="flex flex-wrap items-end gap-3">
                                     <Field className="min-w-48 flex-1" label={t(`${key}preview.order`, { id: order.id, date: formatDate(order.date) })}>
                                         {(id) => (
-                                            <Input
-                                                id={id}
-                                                inputMode="decimal"
-                                                dir="ltr"
-                                                placeholder="0"
-                                                value={amounts[order.id] ?? ''}
-                                                onChange={(event) => setAmounts((current) => ({ ...current, [order.id]: typedAmount(event.target.value) }))}
-                                                invalid={amountOf(amounts[order.id]) > order.remaining + 0.0001}
-                                            />
+                                            <div className="flex items-center gap-2">
+                                                <Input
+                                                    id={id}
+                                                    inputMode="decimal"
+                                                    dir="ltr"
+                                                    placeholder="0"
+                                                    value={amounts[order.id] ?? ''}
+                                                    onChange={(event) => setAmounts((current) => ({ ...current, [order.id]: typedAmount(event.target.value) }))}
+                                                    invalid={amountOf(amounts[order.id]) > order.remaining + 0.0001}
+                                                    className="flex-1"
+                                                />
+                                                <span className="w-8 shrink-0 text-center text-xs font-medium text-muted">$</span>
+                                            </div>
                                         )}
                                     </Field>
-                                    <Button onClick={() => setAmounts((current) => ({ ...current, [order.id]: typedAmount(String(Math.round(order.remaining))) }))}>
+                                    <Button onClick={() => setAmounts((current) => ({ ...current, [order.id]: typedAmount(String(order.remaining)) }))}>
                                         {t(`${key}pay_order_all`)}
                                     </Button>
                                 </div>
@@ -209,7 +213,7 @@ export function PayDebtModal({ customerId, orderId, onClose }: { customerId?: nu
 
                 <div className="grid gap-4 sm:grid-cols-2">
                     <Field label={t(`${key}date`)} required error={errors.date}>
-                        {(id) => <Input id={id} type="date" value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} />}
+                        {(id) => <DateInput id={id} value={paymentDate} onChange={(picked) => setPaymentDate(picked)} />}
                     </Field>
                     <Field label={t(`${key}image`)} error={errors.image}>
                         {(id) => <Input id={id} type="file" accept="image/jpeg,image/png,image/webp" className="py-1.5" onChange={async (event) => { const picked = event.target.files?.[0] ?? null; if (!picked) { setImage(null); return; } const file = await imageEditor.edit(picked); if (file) setImage(file); else event.target.value = ''; }} />}

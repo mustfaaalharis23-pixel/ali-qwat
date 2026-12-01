@@ -8,7 +8,7 @@ use App\Metrics\Currency;
 use App\Metrics\MetricRange;
 
 /**
- * The revenues in Iraqi dinar, with every range to choose from. It opens on this month.
+ * The revenues in US dollars, with every range to choose from. It opens on this month.
  */
 class RevenuesMetric extends ValueMetric
 {
@@ -44,6 +44,6 @@ class RevenuesMetric extends ValueMetric
 
     protected function currency(): ?Currency
     {
-        return Currency::IraqiDinar;
+        return Currency::UsDollar;
     }
 }

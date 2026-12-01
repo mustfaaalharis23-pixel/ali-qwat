@@ -3,11 +3,11 @@ import { useNavigate, useParams } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Image as ImageIcon, Minus, Package, Plus, Search, ShoppingCart, Trash2, X } from 'lucide-react';
 import { api } from '../../lib/api';
-import { cn } from '../../lib/format';
+import { cn, money, number } from '../../lib/format';
 import { useCreateAnother, useForm, useSave } from '../../lib/form';
 import { useT } from '../../lib/i18n';
 import { CreateAnotherButton } from '../../components/CreateAnotherButton';
-import { Badge, Button, Card, CardBody, CardHeader, Empty, Field, Input, MoneyInput, PageSpinner, Select, Skeleton, Textarea, toast } from '../../components/ui';
+import { Badge, Button, Card, CardBody, CardHeader, DateInput, Empty, Field, Input, MoneyInput, PageSpinner, Select, Skeleton, Textarea, toast } from '../../components/ui';
 import { PageHeader } from '../../components/PageHeader';
 import { SearchSelect } from '../../components/SearchSelect';
 import { QueryError } from '../../pages/NotFound';
@@ -22,6 +22,8 @@ interface EditData {
     notes: string | null;
     weekly_payment: number | null;
     discount: number;
+    discount_dinars: number | null;
+    dinar_rate: number | null;
     has_payments: boolean;
     lines: CartLineInput[];
 }
@@ -70,8 +72,10 @@ function CheckoutForm({ order }: { order: EditData | null }) {
         weekly_payment: order?.weekly_payment ? String(order.weekly_payment) : '',
     });
     const [cart, setCart] = useState<CartLineInput[]>(order?.lines ?? []);
-    const [discount, setDiscount] = useState<number>(order?.discount ?? 0);
     const [discountPercent, setDiscountPercent] = useState<number | null>(null);
+    const [dinarRate, setDinarRate] = useState<string>(order?.dinar_rate ? String(order.dinar_rate) : '');
+    // The discount is typed in dinars, as the seller and the customer speak; the server keeps it in dinars and in dollars at the sale's rate.
+    const [discountDinars, setDiscountDinars] = useState<string>(order?.discount_dinars ? String(order.discount_dinars) : '');
     const [searchText, setSearchText] = useState('');
     const [search, setSearch] = useState('');
     const [chosenPowers, setChosenPowers] = useState<Record<string, number | 'none'>>({});
@@ -83,7 +87,9 @@ function CheckoutForm({ order }: { order: EditData | null }) {
         return () => clearTimeout(timer);
     }, [searchText]);
 
-    const body = { order_id: order?.id, search, cart, chosen_powers: chosenPowers, chosen_types: chosenTypes, discount, discount_percent: discountPercent };
+    const typedRate = dinarRate === '' ? null : Number(dinarRate);
+    const discountInDinars = discountPercent === null ? Number(discountDinars || 0) : null;
+    const body = { order_id: order?.id, search, cart, chosen_powers: chosenPowers, chosen_types: chosenTypes, discount_dinars: discountInDinars, discount_percent: discountPercent, dinar_rate: typedRate };
     const { data, isLoading, isFetching } = useQuery({
         queryKey: ['sales-checkout', body],
         queryFn: () => api.post<{ items: ItemCard[]; summary: CartSummary }>('/orders/checkout', body),
@@ -91,7 +97,31 @@ function CheckoutForm({ order }: { order: EditData | null }) {
     });
     const items = data?.items ?? [];
     const summary = data?.summary;
+    // What is left after the down payment, paid off at the weekly payment: how many weeks, around which date, and the last payment
+    // when it is smaller. Only on a new sale, since an edited order may already have payments on it.
+    const weeklyPlan = (() => {
+        const weekly = Number(form.values.weekly_payment) || 0;
+        const left = Math.round(((summary?.total ?? 0) - (Number(form.values.down_payment) || 0)) * 100) / 100;
+        if (order || weekly <= 0 || left <= 0) return null;
+        const weeks = Math.ceil(left / weekly - 0.000001);
+        const last = Math.round((left - weekly * (weeks - 1)) * 100) / 100;
+        const end = new Date(`${form.values.date}T00:00:00`);
+        end.setDate(end.getDate() + weeks * 7);
+        const endText = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`;
+        return (
+            <span className="font-medium text-info">
+                {checkout('weeks_to_finish', { weeks, date: endText })}
+                {last < weekly - 0.001 && checkout('last_payment', { amount: money(last) })}
+            </span>
+        );
+    })();
+    const discountTooBig = discountPercent !== null ? discountPercent >= 100 : Boolean(summary && summary.subtotalDinars > 0 && (discountInDinars ?? 0) >= summary.subtotalDinars);
     const isPostpaid = form.values.payment_type === 'postpaid';
+    const iqd = t('metrics.currencies.IQD');
+
+    useEffect(() => {
+        if (dinarRate === '' && summary) setDinarRate(String(summary.dinarRate));
+    }, [summary, dinarRate]);
     const locked = Boolean(order?.has_payments);
 
     const notEnough = (packets: number, dozens: string) => toast.error(checkout('not_enough', { packets, dozens }));
@@ -130,9 +160,9 @@ function CheckoutForm({ order }: { order: EditData | null }) {
 
     const setDiscountMode = (mode: 'amount' | 'percent') => {
         if (!summary) return;
-        if (mode === 'percent' && discountPercent === null) setDiscountPercent(summary.subtotal > 0 ? Math.round((summary.discount / summary.subtotal) * 10000) / 100 : 0);
+        if (mode === 'percent' && discountPercent === null) setDiscountPercent(summary.subtotalDinars > 0 ? Math.round((summary.discountDinars / summary.subtotalDinars) * 10000) / 100 : 0);
         if (mode === 'amount') {
-            setDiscount(summary.discount);
+            setDiscountDinars(summary.discountDinars > 0 ? String(summary.discountDinars) : '');
             setDiscountPercent(null);
         }
     };
@@ -143,8 +173,9 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                 ...form.values,
                 down_payment: !order && isPostpaid && form.values.down_payment !== '' ? Number(form.values.down_payment) : null,
                 weekly_payment: isPostpaid && form.values.weekly_payment !== '' ? Number(form.values.weekly_payment) : null,
-                discount,
+                discount_dinars: discountInDinars,
                 discount_percent: discountPercent,
+                dinar_rate: typedRate ?? summary?.dinarRate ?? null,
                 lines: cart,
             };
             return order ? api.put<{ data: { id: number } }>(`/orders/${order.id}`, payload) : api.post<{ data: { id: number } }>('/orders', payload);
@@ -162,7 +193,7 @@ function CheckoutForm({ order }: { order: EditData | null }) {
         save.mutate(undefined);
     };
 
-    const cartError = form.errors.items ?? form.errors.lines ?? form.errors.discount ?? form.errors.order;
+    const cartError = form.errors.items ?? form.errors.lines ?? form.errors.discount ?? form.errors.dinar_rate ?? form.errors.order;
 
     return (
         <>
@@ -204,7 +235,7 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                         )}
                     </Field>
                     <Field label={field('date')} required error={form.errors.date}>
-                        {(fieldId) => <Input id={fieldId} type="date" value={form.values.date} invalid={Boolean(form.errors.date)} onChange={(event) => form.set('date', event.target.value)} />}
+                        {(fieldId) => <DateInput id={fieldId} value={form.values.date} invalid={Boolean(form.errors.date)} onChange={(picked) => form.set('date', picked)} />}
                     </Field>
                 </CardBody>
             </Card>
@@ -241,7 +272,10 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                                         <div className="min-w-0 flex-1">
                                             <p className="truncate font-medium">{card.name}</p>
                                             <p className="text-xs text-muted">
-                                                <span className="font-semibold text-ink tabular-nums">{card.price}</span> / {checkout('per_dozen')}
+                                                <span className="font-semibold text-accent tabular-nums">
+                                                    {card.priceDinars} {iqd}
+                                                </span>{' '}
+                                                / {checkout('per_dozen')} · <span dir="ltr" className="tabular-nums">{card.price} $</span>
                                             </p>
                                             <p className="text-xs text-muted">{checkout('packet_size', { pieces: card.piecesPerPacket })}</p>
                                         </div>
@@ -326,7 +360,7 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                         title={checkout('cart')}
                         actions={
                             cart.length > 0 && (
-                                <Button size="sm" variant="ghost" icon={<X className="size-3.5" />} onClick={() => { setCart([]); setDiscount(0); setDiscountPercent(null); }}>
+                                <Button size="sm" variant="ghost" icon={<X className="size-3.5" />} onClick={() => { setCart([]); setDiscountDinars(''); setDiscountPercent(null); }}>
                                     {checkout('clear')}
                                 </Button>
                             )
@@ -369,7 +403,11 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                                                 <Plus className="size-3.5" />
                                             </button>
                                         </div>
-                                        <span className="text-sm font-semibold tabular-nums">{line.totalText}</span>
+                                        <span className="text-sm font-semibold tabular-nums">
+                                            <span className="text-accent">
+                                                {line.totalDinarsText} {iqd}
+                                            </span>
+                                        </span>
                                     </div>
                                     <p className="mt-1 text-xs text-muted tabular-nums">{line.breakdown}</p>
                                 </li>
@@ -378,57 +416,116 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                     )}
 
                     <div className="space-y-4 border-t border-line px-5 py-4">
-                        <dl className="space-y-2 text-sm">
-                            <div className="flex justify-between">
-                                <dt className="text-muted">{checkout('subtotal')}</dt>
-                                <dd className="tabular-nums">{summary?.subtotalText ?? '0'}</dd>
+                        <div className="flex items-center justify-between gap-3 rounded-xl bg-info-soft/60 px-3 py-2.5">
+                            <div className="min-w-0">
+                                <p className="text-[13px] font-medium">{field('dinar_rate')}</p>
+                                {summary && <p className="text-xs font-medium text-info tabular-nums">{checkout('per_dollar', { value: number(summary.dinarRate * 10) })}</p>}
                             </div>
-                            <div className="flex items-center justify-between gap-3">
-                                <dt className="text-muted">{checkout('discount')}</dt>
-                                <dd className="flex items-center gap-1.5">
-                                    <Input
-                                        type="number"
-                                        min={0}
-                                        dir="ltr"
-                                        value={discountPercent ?? (discount || '')}
-                                        placeholder="0"
-                                        onChange={(event) => {
-                                            const value = Math.max(0, Number(event.target.value) || 0);
-                                            if (discountPercent !== null) setDiscountPercent(Math.min(100, value));
-                                            else setDiscount(value);
-                                        }}
-                                        className="h-8 w-28 text-end"
-                                    />
+                            <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted">
+                                <span dir="ltr">100 $ =</span>
+                                <MoneyInput
+                                    dir="ltr"
+                                    value={dinarRate}
+                                    onChange={setDinarRate}
+                                    invalid={Boolean(form.errors.dinar_rate)}
+                                    aria-label={field('dinar_rate')}
+                                    className="h-8 w-20 text-center font-semibold text-info"
+                                />
+                                <span>{checkout('dinar_rate_unit')}</span>
+                            </label>
+                        </div>
+
+                        <div className="space-y-3 text-sm">
+                            <div className="flex justify-between">
+                                <span className="text-muted">{checkout('subtotal')}</span>
+                                <span className="font-semibold tabular-nums">{summary?.subtotalDinarsText ?? '0'}</span>
+                            </div>
+
+                            <div className="space-y-2">
+                                <div className="flex items-center justify-between">
+                                    <span className="text-muted">{checkout('discount')}</span>
                                     <div className="inline-flex rounded-lg bg-subtle p-0.5 text-xs">
                                         {(['amount', 'percent'] as const).map((mode) => (
                                             <button
                                                 key={mode}
                                                 type="button"
                                                 onClick={() => setDiscountMode(mode)}
-                                                className={cn('rounded-md px-2 py-1', (mode === 'percent') === (discountPercent !== null) ? 'bg-surface shadow-sm' : 'text-muted')}
+                                                className={cn('rounded-md px-2.5 py-1', (mode === 'percent') === (discountPercent !== null) ? 'bg-surface font-medium shadow-sm' : 'text-muted')}
                                             >
-                                                {mode === 'percent' ? '%' : t('admin/sales.checkout.dinar')}
+                                                {mode === 'percent' ? '%' : iqd}
                                             </button>
                                         ))}
                                     </div>
-                                </dd>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <MoneyInput
+                                        dir="ltr"
+                                        value={discountPercent ?? discountDinars}
+                                        placeholder="0"
+                                        aria-label={checkout('discount')}
+                                        invalid={discountTooBig}
+                                        onChange={(value) => {
+                                            if (discountPercent !== null) setDiscountPercent(Math.min(100, Number(value) || 0));
+                                            else setDiscountDinars(value);
+                                        }}
+                                        className="h-9 flex-1 text-center font-semibold"
+                                    />
+                                    <span className="w-12 shrink-0 text-center text-xs text-muted">{discountPercent !== null ? '%' : iqd}</span>
+                                </div>
+                                {discountPercent !== null && (
+                                    <div className="flex gap-1.5">
+                                        {[5, 10, 15, 20, 25].map((percent) => (
+                                            <button
+                                                key={percent}
+                                                type="button"
+                                                onClick={() => setDiscountPercent(percent)}
+                                                className={cn(
+                                                    'flex-1 rounded-lg border py-1 text-xs tabular-nums transition-colors',
+                                                    discountPercent === percent ? 'border-warning/40 bg-warning-soft font-semibold text-warning-ink' : 'border-line text-muted hover:bg-hover',
+                                                )}
+                                            >
+                                                {percent}%
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                                {discountTooBig ? (
+                                    <p className="text-xs text-danger">{checkout('discount_too_big')}</p>
+                                ) : (
+                                    summary &&
+                                    summary.discountDinars > 0 && (
+                                        <p className="flex justify-between text-xs">
+                                            <span className="text-muted">{checkout('discount_value')}</span>
+                                            <span className="font-semibold text-warning-ink tabular-nums">− {summary.discountDinarsText}</span>
+                                        </p>
+                                    )
+                                )}
                             </div>
-                            {discountPercent !== null && summary && <p className="text-end text-xs text-muted">{checkout('discount_amount', { amount: summary.discountText })}</p>}
-                            <div className="flex justify-between border-t border-line pt-2 text-base font-semibold">
-                                <dt>{checkout('net_total')}</dt>
-                                <dd className="tabular-nums">{summary?.totalText ?? '0'}</dd>
+
+                            <div className="flex items-center justify-between rounded-xl bg-success-soft px-3 py-3">
+                                <span className="text-base font-semibold text-success">{checkout('net_total')}</span>
+                                <span className="text-end">
+                                    <span className="block text-xl font-bold text-success tabular-nums">
+                                        {summary?.totalDinarsText ?? '0'} {iqd}
+                                    </span>
+                                    {summary && (
+                                        <span dir="ltr" className="block text-xs text-success/70 tabular-nums">
+                                            {summary.totalText} $
+                                        </span>
+                                    )}
+                                </span>
                             </div>
-                            <p className="text-xs text-faint">{checkout('price_by_system')}</p>
-                        </dl>
+                        </div>
+                        <p className="text-xs text-faint">{checkout('rounding_note')}</p>
 
                         {isPostpaid && !order && (
-                            <Field label={field('down_payment')} error={form.errors.down_payment}>
-                                {(fieldId) => <MoneyInput id={fieldId} placeholder={checkout('optional')} value={form.values.down_payment} invalid={Boolean(form.errors.down_payment)} onChange={(value) => form.set('down_payment', value)} />}
+                            <Field label={<>{field('down_payment')} <span className="text-xs font-normal text-info">({checkout('in_dollars_note')})</span></>} error={form.errors.down_payment}>
+                                {(fieldId) => <MoneyInput id={fieldId} dir="ltr" placeholder={checkout('optional')} value={form.values.down_payment} invalid={Boolean(form.errors.down_payment)} onChange={(value) => form.set('down_payment', value)} />}
                             </Field>
                         )}
                         {isPostpaid && (
-                            <Field label={field('weekly_payment')} error={form.errors.weekly_payment} hint={checkout('weekly_payment_hint')}>
-                                {(fieldId) => <MoneyInput id={fieldId} placeholder={checkout('optional')} value={form.values.weekly_payment} invalid={Boolean(form.errors.weekly_payment)} onChange={(value) => form.set('weekly_payment', value)} />}
+                            <Field label={<>{field('weekly_payment')} <span className="text-xs font-normal text-info">({checkout('in_dollars_note')})</span></>} error={form.errors.weekly_payment} hint={weeklyPlan ?? checkout('weekly_payment_hint')}>
+                                {(fieldId) => <MoneyInput id={fieldId} dir="ltr" placeholder={checkout('optional')} value={form.values.weekly_payment} invalid={Boolean(form.errors.weekly_payment)} onChange={(value) => form.set('weekly_payment', value)} />}
                             </Field>
                         )}
                         <Field label={field('notes')} error={form.errors.notes}>

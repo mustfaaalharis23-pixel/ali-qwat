@@ -1,7 +1,7 @@
 import { Link, useSearchParams } from 'react-router';
 import { date, number } from '../../lib/format';
 import { useT } from '../../lib/i18n';
-import { Input } from '../../components/ui';
+import { DateInput } from '../../components/ui';
 import { DataTable } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { SearchSelect } from '../../components/SearchSelect';
@@ -57,8 +57,8 @@ export function InvoicePrintingPage() {
                         <div className="w-44">
                             <SearchSelect endpoint="/options/cashiers" value={value('cashier_id') ? Number(value('cashier_id')) : null} onChange={(next) => set('cashier_id', next)} placeholder={field('cashier_id')} />
                         </div>
-                        <Input type="date" className="h-9 w-auto" value={value('from')} onChange={(event) => set('from', event.target.value)} aria-label={t('filament/pages/invoice_printing.filters.from')} title={t('filament/pages/invoice_printing.filters.from')} />
-                        <Input type="date" className="h-9 w-auto" value={value('until')} onChange={(event) => set('until', event.target.value)} aria-label={t('filament/pages/invoice_printing.filters.until')} title={t('filament/pages/invoice_printing.filters.until')} />
+                        <DateInput className="h-9 w-auto" value={value('from')} onChange={(picked) => set('from', picked)} aria-label={t('filament/pages/invoice_printing.filters.from')} title={t('filament/pages/invoice_printing.filters.from')} />
+                        <DateInput className="h-9 w-auto" value={value('until')} onChange={(picked) => set('until', picked)} aria-label={t('filament/pages/invoice_printing.filters.until')} title={t('filament/pages/invoice_printing.filters.until')} />
                     </div>
                 }
                 columns={[

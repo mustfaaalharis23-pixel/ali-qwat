@@ -19,8 +19,8 @@ class DistributeSupplierPayoff
 {
     /**
      * Splits one amount into payoffs on the supplier's purchase invoices that have a remaining, from the oldest to the newest.
-     * Each invoice gets up to its remaining. The amount must be more than zero and not more than the supplier's whole debt,
-     * and either every payoff is saved or none is.
+     * Each invoice gets up to its remaining. The amount must be more than zero, not more than the supplier's whole debt,
+     * and not more than the yuan the yuan box holds, and either every payoff is saved or none is.
      *
      * @return Collection<int, Payoff>
      *
@@ -47,6 +47,8 @@ class DistributeSupplierPayoff
                 'amount' => __('invoices.validation.payoff_exceeds_supplier_debt', ['debt' => "{$formattedDebt->number} {$formattedDebt->currency}"]),
             ]);
         }
+
+        (new YuanBox)->ensureCovers($amount);
 
         return DB::transaction(function () use ($invoices, $amount, $date): Collection {
             $payoffs = new Collection;

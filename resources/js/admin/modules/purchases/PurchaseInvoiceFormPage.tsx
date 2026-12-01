@@ -6,6 +6,7 @@ import {
     ArrowUpRight,
     Archive,
     Banknote,
+    BookmarkPlus,
     Box,
     Calculator,
     CircleAlert,
@@ -33,23 +34,30 @@ import { useCreateAnother, useForm, useSave } from '../../lib/form';
 import { useT } from '../../lib/i18n';
 import { CreateAnotherButton } from '../../components/CreateAnotherButton';
 import { useSession } from '../../lib/session';
-import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, Field, Input, Modal, MoneyInput, PageSpinner, Textarea, toast, type Tone } from '../../components/ui';
+import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DateInput, Field, Input, Modal, MoneyInput, PageSpinner, Textarea, toast, type Tone } from '../../components/ui';
 import { PageHeader } from '../../components/PageHeader';
-import { SearchSelect } from '../../components/SearchSelect';
+import { SearchSelect, type SearchOption } from '../../components/SearchSelect';
 import { QueryError } from '../../pages/NotFound';
-import { dinars, dollars, errorsUnder, Facts, FileField, toNumber, yuan, type EnumValue, type Fact } from './shared';
+import { dinars, dollars, errorsUnder, SHOW_DINARS, Facts, FileField, toNumber, yuan, type EnumValue, type Fact } from './shared';
 import { EntryChoice, ExcelImport, type ImportedLine } from './ExcelImport';
 import type { InlineCreateAbilities, PageAbilities, PurchaseInvoice } from './PurchaseInvoicePage';
 
 const DOZEN = 12;
+/** The dinar rate is hidden from the form, so an invoice without one is sent with this. */
+const DEFAULT_DINAR_RATE = 170;
 const MIN_DINAR_RATE = 100;
 const MAX_DINAR_RATE = 300;
 const CBM_DECIMALS = 3;
 
 type EntryUnit = 'packets' | 'dozens';
 
-/** Which choices the form may add from inside it (a color, a category, a lens power), as the server says; nothing until it does. */
-const InlineCreate = createContext<InlineCreateAbilities>({ colors: false, invoice_categories: false, lens_powers: false });
+/** Which choices the form may add from inside it (a color, a color set, a category, a lens power), as the server says; nothing until it does. */
+const InlineCreate = createContext<InlineCreateAbilities>({ colors: false, color_sets: false, invoice_categories: false, lens_powers: false });
+
+/** A ready color set as the line's picker offers it, with the colors it writes in the line. */
+interface ColorSetOption extends SearchOption {
+    colors: { color_id: number; color: string; pieces: number }[];
+}
 
 interface ColorRow {
     key: string;
@@ -111,6 +119,7 @@ interface CreateDefaults {
     exchange_rate_source_url: string | null;
     bank_answered: boolean;
     can_change_exchange_rate: boolean;
+    yuan_box: number;
     can_view_cost_price: boolean;
     can_create_options: InlineCreateAbilities;
 }
@@ -218,7 +227,8 @@ function UnitInput({ value, onChange, prefix, suffix, disabled, invalid, id, aut
 
 /**
  * A small dialog that adds a choice of a select (a category, a color by its name; a lens power by its value), then picks it.
- * Its form sits inside the invoice's form, so its submit stops here and never saves the invoice.
+ * Its form sits inside the invoice's form, so its submit stops here and never saves the invoice. body adds what is sent
+ * beside the typed field, such as the colors of a line saved as a ready set; an error on them shows under the field.
  */
 function QuickCreate({
     endpoint,
@@ -228,6 +238,8 @@ function QuickCreate({
     field = 'name',
     numeric = false,
     optionLabel = (record) => String(record.name ?? ''),
+    body = {},
+    trigger,
 }: {
     endpoint: string;
     title: string;
@@ -236,13 +248,15 @@ function QuickCreate({
     field?: string;
     numeric?: boolean;
     optionLabel?: (record: Record<string, unknown>) => string;
+    body?: Record<string, unknown>;
+    trigger?: (open: () => void) => ReactNode;
 }) {
     const t = useT();
     const client = useQueryClient();
     const [open, setOpen] = useState(false);
     const [name, setName] = useState('');
     const [error, setError] = useState<string | undefined>();
-    const save = useSave((value: string) => api.post<{ data: { id: number } & Record<string, unknown> }>(endpoint, { [field]: value }), {
+    const save = useSave((value: string) => api.post<{ data: { id: number } & Record<string, unknown> }>(endpoint, { ...body, [field]: value }), {
         onSuccess: (result) => {
             client.invalidateQueries({ queryKey: ['options'] });
             client.invalidateQueries({ queryKey: ['list'] });
@@ -252,13 +266,13 @@ function QuickCreate({
             setError(undefined);
         },
         onError: (failure) => {
-            if (failure instanceof ApiError && failure.status === 422) setError(failure.first(field));
+            if (failure instanceof ApiError && failure.status === 422) setError(failure.first(field) ?? failure.first());
             else toast.error(failure instanceof ApiError ? failure.message : String(failure));
         },
     });
     return (
         <>
-            <Button size="sm" variant="ghost" className="h-9.5 shrink-0 px-2.5" icon={<Plus className="size-4" />} onClick={() => setOpen(true)} aria-label={title} title={title} />
+            {trigger ? trigger(() => setOpen(true)) : <Button size="sm" variant="ghost" className="h-9.5 shrink-0 px-2.5" icon={<Plus className="size-4" />} onClick={() => setOpen(true)} aria-label={title} title={title} />}
             <Modal
                 open={open}
                 onClose={() => setOpen(false)}
@@ -419,6 +433,8 @@ function LineCard({
     const fact = useFact();
     const leftFact = useLeftFact();
     const [groupModal, setGroupModal] = useState<GroupRow | null | undefined>(undefined);
+    /** Counts the sets picked, so the picker starts empty again after each one: a set fills the colors, it is not kept. */
+    const [colorSetPicks, setColorSetPicks] = useState(0);
     const prefix = `items.${index}`;
     const error = (field: string) => errors[`${prefix}.${field}`];
     const field = (name: string) => t(`filament/resources/invoice_item.fields.${name}`);
@@ -436,6 +452,20 @@ function LineCard({
         onChange(sync ? syncQuantity(next) : next);
     };
 
+    /** Writes a ready set's colors in place of the line's; a color the saved line already had keeps its row. */
+    const applyColorSet = (set: ColorSetOption) => {
+        update({
+            colors: set.colors.map((color) => ({
+                key: newKey(),
+                id: line.colors.find((row) => row.color_id === color.color_id)?.id,
+                color_id: color.color_id,
+                color_label: color.color,
+                pieces: String(color.pieces),
+            })),
+        });
+        setColorSetPicks((picks) => picks + 1);
+    };
+
     const chooseItem = async (descriptionId: number | null, label: string | null) => {
         if (descriptionId === null) return update({ specific_description_id: null, description_label: null, item_packet: null });
         const facts = await client.fetchQuery(factsQuery(descriptionId)).catch(() => null);
@@ -450,15 +480,14 @@ function LineCard({
     const cbmPrice = values.cbm_price;
     const transport = cbm * toNumber(cbmPrice);
     const rate = toNumber(values.exchange_rate);
-    const perDollar = dinarsPerDollar(values.dinar_rate);
     const total = lineTotal(line);
     const dozenCost = toNumber(line.unit_cost) * DOZEN;
     const costFacts: Fact[] = [fact('dozen_cost', dozenCost > 0 ? dozenCost : null, 'accent', <Grid2x2 className="size-3" />), fact('line_total', total > 0 ? total : null, 'accent', <Calculator className="size-3" />)];
     let finalUnitCost: number | null = null;
-    if (rate > 0 && perDollar !== null) {
+    if (rate > 0) {
         const transportPerPiece = quantity > 0 ? (cbm * toNumber(cbmPrice)) / quantity : 0;
-        finalUnitCost = toNumber(line.unit_cost) > 0 ? (toNumber(line.unit_cost) / rate + transportPerPiece) * perDollar : null;
-        costFacts.push(fact('final_dozen_cost_iqd', finalUnitCost === null ? null : finalUnitCost * DOZEN, 'accent', <CircleCheck className="size-3" />, 0));
+        finalUnitCost = toNumber(line.unit_cost) > 0 ? toNumber(line.unit_cost) / rate + transportPerPiece : null;
+        costFacts.push(fact('final_dozen_cost_usd', finalUnitCost === null ? null : finalUnitCost * DOZEN, 'accent', <CircleCheck className="size-3" />));
     }
     if (item && canViewCostPrice && item.cost_price !== null) {
         const previous = item.cost_price;
@@ -585,7 +614,20 @@ function LineCard({
                 <fieldset className="space-y-4 rounded-lg border border-line p-3.5">
                     <legend className="px-1.5 text-xs font-semibold text-muted">{t('filament/resources/purchase_invoice.sections.line_specs')}</legend>
                     <div>
-                        <p className="mb-1.5 text-[13px] font-medium">{field('colors')}</p>
+                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-[13px] font-medium">{field('colors')}</p>
+                            <div className="w-full sm:w-72">
+                                <SearchSelect
+                                    key={colorSetPicks}
+                                    endpoint="/purchase-invoices/color-set-options"
+                                    query={{ pieces: packet }}
+                                    value={null}
+                                    disabled={packet <= 0}
+                                    placeholder={t('filament/resources/purchase_invoice.actions.choose_color_set')}
+                                    onChange={(_, option) => option && applyColorSet(option as ColorSetOption)}
+                                />
+                            </div>
+                        </div>
                         {line.colors.length > 0 && (
                             <div className="mb-2 space-y-2">
                                 {line.colors.map((color, colorIndex) => (
@@ -635,6 +677,20 @@ function LineCard({
                                 />
                             )}
                             <Facts facts={[leftFact(packet - colorPieces, 'colors', packet)]} />
+                            {canCreate.color_sets && line.colors.length > 0 && Math.abs(packet - colorPieces) <= 0.0001 && line.colors.every((color) => color.color_id !== null) && (
+                                <QuickCreate
+                                    endpoint="/color-sets"
+                                    title={t('filament/resources/purchase_invoice.actions.save_as_color_set')}
+                                    label={t('filament/resources/color_set.fields.name')}
+                                    body={{ colors: line.colors.map((color) => ({ color_id: color.color_id, pieces: toNumber(color.pieces) })) }}
+                                    onCreated={() => toast.success(t('admin.actions.saved'))}
+                                    trigger={(open) => (
+                                        <Button size="sm" variant="ghost" icon={<BookmarkPlus className="size-4" />} onClick={open}>
+                                            {t('filament/resources/purchase_invoice.actions.save_as_color_set')}
+                                        </Button>
+                                    )}
+                                />
+                            )}
                         </div>
                         {error('colors') && <p className="mt-1.5 text-xs text-danger">{error('colors')}</p>}
                     </div>
@@ -751,7 +807,7 @@ function toPayload(values: FormValues, creating: boolean) {
         invoice_category_id: values.invoice_category_id,
         date: values.date,
         exchange_rate: values.exchange_rate,
-        dinar_rate: values.dinar_rate,
+        dinar_rate: values.dinar_rate || String(DEFAULT_DINAR_RATE),
         cbm_price: values.cbm_price,
         notes: values.notes || null,
         images: values.images.map((image) => image.path),
@@ -772,7 +828,7 @@ function toPayload(values: FormValues, creating: boolean) {
     };
 }
 
-function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canCreate, cbmLocked, paidAmount, draftKey, bankAnswered }: {
+function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canCreate, cbmLocked, paidAmount, draftKey, bankAnswered, yuanBox }: {
     initial: FormValues;
     canCreate: InlineCreateAbilities;
     invoiceId?: number;
@@ -782,6 +838,8 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
     paidAmount: number;
     draftKey?: string;
     bankAnswered?: boolean;
+    /** The yuan in the yuan box, which the initial payment of a new invoice comes out of. */
+    yuanBox?: number;
 }) {
     const t = useT();
     const navigate = useNavigate();
@@ -991,7 +1049,7 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
                             )}
                         </Field>
                         <Field label={field('date')} error={errors.date} required>
-                            {(id) => <Input id={id} type="date" dir="ltr" value={values.date} onChange={(event) => form.set('date', event.target.value)} invalid={Boolean(errors.date)} />}
+                            {(id) => <DateInput id={id} value={values.date} onChange={(picked) => form.set('date', picked)} invalid={Boolean(errors.date)} />}
                         </Field>
                         <Field label={field('exchange_rate')} error={errors.exchange_rate} required={canChangeRate} hint={sourceHint}>
                             {(id) => (
@@ -1010,27 +1068,29 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
                                 />
                             )}
                         </Field>
-                        <Field
-                            label={field('dinar_rate')}
-                            error={errors.dinar_rate}
-                            required
-                            hint={
-                                dinarRate <= 0 ? (
-                                    t('filament/resources/purchase_invoice.dinar_rate.how_to_type')
-                                ) : (
-                                    <span className="flex flex-wrap items-center gap-1.5">
-                                        <Badge tone={dinarRateOk ? 'success' : 'danger'} icon={dinarRateOk ? <CircleCheck className="size-3" /> : <TriangleAlert className="size-3" />}>
-                                            {t('filament/resources/purchase_invoice.dinar_rate.per_dollar', { value: number(perDollar) })}
-                                        </Badge>
-                                        <span className={dinarRateOk ? '' : 'text-danger'}>
-                                            {dinarRateOk ? t('filament/resources/purchase_invoice.dinar_rate.per_hundred', { value: number(dinarRate * 1000) }) : t('filament/resources/purchase_invoice.dinar_rate.out_of_range')}
+                        {SHOW_DINARS && (
+                            <Field
+                                label={field('dinar_rate')}
+                                error={errors.dinar_rate}
+                                required
+                                hint={
+                                    dinarRate <= 0 ? (
+                                        t('filament/resources/purchase_invoice.dinar_rate.how_to_type')
+                                    ) : (
+                                        <span className="flex flex-wrap items-center gap-1.5">
+                                            <Badge tone={dinarRateOk ? 'success' : 'danger'} icon={dinarRateOk ? <CircleCheck className="size-3" /> : <TriangleAlert className="size-3" />}>
+                                                {t('filament/resources/purchase_invoice.dinar_rate.per_dollar', { value: number(perDollar) })}
+                                            </Badge>
+                                            <span className={dinarRateOk ? '' : 'text-danger'}>
+                                                {dinarRateOk ? t('filament/resources/purchase_invoice.dinar_rate.per_hundred', { value: number(dinarRate * 1000) }) : t('filament/resources/purchase_invoice.dinar_rate.out_of_range')}
+                                            </span>
                                         </span>
-                                    </span>
-                                )
-                            }
-                        >
-                            {(id) => <UnitInput id={id} prefix="100 $ =" suffix={t('filament/resources/purchase_invoice.dinar_rate_unit')} value={values.dinar_rate} invalid={Boolean(errors.dinar_rate)} onChange={(value) => form.set('dinar_rate', value)} />}
-                        </Field>
+                                    )
+                                }
+                            >
+                                {(id) => <UnitInput id={id} prefix="100 $ =" suffix={t('filament/resources/purchase_invoice.dinar_rate_unit')} value={values.dinar_rate} invalid={Boolean(errors.dinar_rate)} onChange={(value) => form.set('dinar_rate', value)} />}
+                            </Field>
+                        )}
                         <Field
                             label={field('cbm_price')}
                             error={errors.cbm_price}
@@ -1071,10 +1131,10 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
 
                 <Card>
                     <CardHeader title={t('filament/resources/purchase_invoice.sections.amounts')} icon={<Banknote className="size-4.5" />} />
-                    <CardBody className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+                    <CardBody className={cn('grid grid-cols-2 gap-4 md:grid-cols-3', SHOW_DINARS ? 'xl:grid-cols-6' : 'xl:grid-cols-5')}>
                         <Figure label={field('amount')} value={yuan(total)} tone="accent" />
                         <Figure label={field('amount_usd')} value={rate > 0 ? dollars(total / rate) : '—'} tone="accent" />
-                        <Figure label={field('amount_iqd')} value={rate > 0 && perDollar !== null ? dinars((total / rate) * perDollar) : '—'} tone="accent" />
+                        {SHOW_DINARS && <Figure label={field('amount_iqd')} value={rate > 0 && perDollar !== null ? dinars((total / rate) * perDollar) : '—'} tone="accent" />}
                         <Figure label={field('paid_amount')} value={yuan(paidAmount)} tone="success" />
                         <Figure label={field('remaining')} value={yuan(remaining)} tone={remaining > 0 ? 'danger' : 'success'} />
                         <Figure label={field('cbm')} value={number(totalCbm, CBM_DECIMALS)} tone="info" />
@@ -1089,6 +1149,7 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
                             </Field>
                             <Facts
                                 facts={[
+                                    ...(yuanBox !== undefined ? [fact('yuan_box', yuanBox, initialPayment > yuanBox + 0.004 ? 'danger' : 'info', <Banknote className="size-3" />)] : []),
                                     ...(supplierDebt !== undefined ? [fact('supplier_debt', supplierDebt, supplierDebt > 0 ? 'danger' : 'success', <Store className="size-3" />)] : []),
                                     fact('invoice_amount', total, 'info', <Receipt className="size-3" />),
                                     fact('remaining_after_payment', afterPayment, afterPayment < 0 ? 'danger' : afterPayment > 0 ? 'warning' : 'success', <Receipt className="size-3" />),
@@ -1187,6 +1248,7 @@ export function CreatePurchaseInvoicePage() {
                 paidAmount={0}
                 draftKey={session?.user ? `waqt:purchase-invoice-draft:${session.user.id}` : undefined}
                 bankAnswered={data.bank_answered}
+                yuanBox={data.yuan_box}
             />
         </>
     );

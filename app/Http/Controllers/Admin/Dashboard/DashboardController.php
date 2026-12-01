@@ -6,6 +6,8 @@ use App\Admin\Pages\FinancialDashboard;
 use App\Admin\Pages\MonitoringDashboard;
 use App\Http\Controllers\Controller;
 use App\Invoices\TransferCashierMoney;
+use App\Invoices\TransferToChina;
+use App\Invoices\YuanBox;
 use App\Lenses\InactiveItemsWithStockLens;
 use App\Lenses\ItemsSoldAtALossLens;
 use App\Lenses\ItemsWithALowMarginLens;
@@ -27,11 +29,13 @@ use App\Metrics\Currency;
 use App\Metrics\FormattedValue;
 use App\Models\CustomerPayment;
 use App\Models\Invoice;
+use App\Models\Order;
 use App\Models\User;
 use App\Orders\WeeklyPaymentReminders;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Number;
 
 /**
  * The dashboards of the admin application: the financial cards, the monitoring lens counts, the cashier money transfer,
@@ -98,7 +102,7 @@ class DashboardController extends Controller
     }
 
     /**
-     * The cashiers with the money on each, for the cashier money transfer card.
+     * Everyone who holds money (every cashier, and anyone else with dinars from a cash sale), with the money on each, for the cashier money transfer card.
      */
     public function cashiers(): JsonResponse
     {
@@ -112,35 +116,100 @@ class DashboardController extends Controller
             'example' => __('metrics.cards_info.cashier_money_transfer.example'),
             'description' => $transfer->description()?->name,
             'can_transfer' => Gate::allows('create', Invoice::class),
-            'cashiers' => User::query()->where('is_cashier', true)->orderBy('name')->get()
+            'rate' => Order::latestDinarRate(),
+            'cashiers' => $transfer->holders()
                 ->map(function (User $cashier) use ($transfer): array {
+                    $dinars = $transfer->dinarsOn($cashier);
                     $money = $transfer->moneyOn($cashier);
 
-                    return ['id' => $cashier->id, 'name' => $cashier->name, 'money' => $money, 'money_text' => FormattedValue::of($money, Currency::IraqiDinar)->number];
+                    return [
+                        'id' => $cashier->id,
+                        'name' => $cashier->name,
+                        'dinars' => $dinars,
+                        'dinars_text' => FormattedValue::of($dinars, Currency::IraqiDinar)->number.' '.Currency::IraqiDinar->symbol(),
+                        'money' => $money,
+                        'money_text' => FormattedValue::of($money, Currency::UsDollar)->number,
+                    ];
                 })
                 ->all(),
         ]);
     }
 
     /**
-     * Moves all the money on a cashier to the accountant's box. The rules are TransferCashierMoney's.
+     * Moves all the dinars on a cashier to the accountant's box as the dollars they were changed into. The rules are TransferCashierMoney's.
      */
     public function transfer(Request $request): JsonResponse
     {
         Gate::authorize('transferCashierMoney', FinancialDashboard::class);
 
-        $cashier = User::query()->where('is_cashier', true)->findOrFail($request->validate(['cashier_id' => ['required', 'integer']])['cashier_id']);
+        $data = $request->validate(
+            ['cashier_id' => ['required', 'integer'], 'dollars' => ['required', 'numeric', 'gt:0']],
+            attributes: ['dollars' => __('metrics.cashier_money_transfer.dollars')],
+        );
+        $cashier = User::query()->findOrFail($data['cashier_id']);
         $transfer = new TransferCashierMoney;
-        $amount = $transfer->moneyOn($cashier);
+        $dinars = $transfer->dinarsOn($cashier);
 
-        $transfer->handle($request->user(), $cashier, $amount, today());
+        $invoice = $transfer->handle($request->user(), $cashier, (float) $data['dollars'], today());
 
         return response()->json([
             'message' => __('metrics.cashier_money_transfer.transferred', [
-                'amount' => FormattedValue::of($amount, Currency::IraqiDinar)->number,
+                'dinars' => FormattedValue::of($dinars, Currency::IraqiDinar)->number.' '.Currency::IraqiDinar->symbol(),
+                'dollars' => FormattedValue::of((float) $invoice->fresh()->amount, Currency::UsDollar)->number.' '.Currency::UsDollar->symbol(),
                 'cashier' => $cashier->name,
             ]),
         ]);
+    }
+
+    /**
+     * The yuan box card: the yuan held in China for the suppliers, what they cost in dollars, and the average rate they were
+     * bought at, with whether the user may send dollars to China. It shows to whoever sees the financial dashboard.
+     */
+    public function yuanBox(): JsonResponse
+    {
+        Gate::authorize('viewAny', FinancialDashboard::class);
+
+        $box = new YuanBox;
+        $yuan = $box->yuan();
+        $cost = $box->cost();
+        $rate = $box->averageRate();
+
+        return response()->json([
+            'label' => __('metrics.cards.yuan_box'),
+            'explanation' => __('metrics.cards_info.yuan_box.explanation'),
+            'example' => __('metrics.cards_info.yuan_box.example'),
+            'yuan' => $yuan,
+            'yuan_text' => FormattedValue::of($yuan, Currency::ChineseYuan)->number,
+            'cost' => $cost,
+            'cost_text' => FormattedValue::of($cost, Currency::UsDollar)->number,
+            'average_rate' => $rate,
+            'average_rate_text' => $rate === null ? null : Number::format($rate, maxPrecision: 4),
+            'min_rate' => YuanBox::MIN_RATE,
+            'max_rate' => YuanBox::MAX_RATE,
+            'can_transfer' => Gate::allows('transferToChina', FinancialDashboard::class) && Gate::allows('create', Invoice::class),
+        ]);
+    }
+
+    /**
+     * Sends dollars from the accountant's box to China, changed into the yuan received. The rules are TransferToChina's.
+     */
+    public function transferToChina(Request $request): JsonResponse
+    {
+        Gate::authorize('transferToChina', FinancialDashboard::class);
+
+        $data = $request->validate(
+            ['dollars' => ['required', 'numeric', 'gt:0'], 'yuan' => ['required', 'numeric', 'gt:0'], 'notes' => ['nullable', 'string', 'max:65535']],
+            attributes: ['dollars' => __('metrics.yuan_box.dollars'), 'yuan' => __('metrics.yuan_box.yuan'), 'notes' => __('metrics.yuan_box.notes')],
+        );
+
+        (new TransferToChina)->handle($request->user(), (float) $data['dollars'], (float) $data['yuan'], today(), $data['notes'] ?? null);
+
+        return response()->json([
+            'message' => __('metrics.yuan_box.transferred', [
+                'dollars' => FormattedValue::of((float) $data['dollars'], Currency::UsDollar)->number.' '.Currency::UsDollar->symbol(),
+                'yuan' => FormattedValue::of((float) $data['yuan'], Currency::ChineseYuan)->number.' '.Currency::ChineseYuan->symbol(),
+            ]),
+        ], 201);
     }
 
     /**

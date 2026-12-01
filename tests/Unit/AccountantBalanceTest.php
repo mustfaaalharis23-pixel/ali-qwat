@@ -31,15 +31,17 @@ class AccountantBalanceTest extends TestCase
     }
 
     /**
-     * EN: Company purchase invoices reduce the box only by what was paid on them, not by their amount.
-     * AR: فواتير مشتريات الشركات تنقص الصندوق بس بالمدفوع منها، مو بمبلغها.
+     * EN: Paying a company purchase invoice does not touch the accountant's box: the payoff comes out of the yuan box,
+     *     whose dollars left the accountant's box when they were sent to China. Only the general invoices count: 1,000 − 700 = 300.
+     * AR: تسديد فاتورة مشتريات الشركات ما يلمس صندوق المحاسب: الدفعة تطلع من صندوق اليوان،
+     *     ودولاره طلع من صندوق المحاسب وقت التحويل للصين. بس الفواتير العامة تنحسب: 1,000 − 700 = 300.
      */
-    public function test_purchase_invoices_reduce_the_box_by_their_paid_amount(): void
+    public function test_purchase_payoffs_do_not_touch_the_accountant_box(): void
     {
         $this->invoice(InvoiceType::Input, '2026-04-10', 1000);
         $this->invoice(InvoiceType::Output, '2026-04-10', 700);
 
-        $purchase = Invoice::factory()->purchase()->create(['date' => '2026-04-10']);
+        $purchase = Invoice::factory()->purchase()->create(['date' => '2026-04-10', 'exchange_rate' => 2]);
         InvoiceItem::factory()->create([
             'invoice_id' => $purchase->id,
             'specific_description_id' => Item::factory()->create()->specificDescription->id,
@@ -47,9 +49,9 @@ class AccountantBalanceTest extends TestCase
             'pieces_per_packet' => 10,
             'price' => 5000,
         ]);
-        Payoff::factory()->create(['invoice_id' => $purchase->id, 'amount' => 200]);
+        Payoff::factory()->create(['invoice_id' => $purchase->id, 'amount' => 400]);
 
-        $this->assertEquals(100, (new AccountantBalance)->calculate($this->april()));
+        $this->assertEquals(300, (new AccountantBalance)->calculate($this->april()));
     }
 
     /**

@@ -148,7 +148,7 @@ class SpecificDescriptionController extends Controller
             'general_description_id' => [
                 'required',
                 'integer',
-                Rule::exists(GeneralDescription::class, 'id')->where(fn ($query) => $query->where('is_purchases_description', false))->whereNull('deleted_at'),
+                Rule::exists(GeneralDescription::class, 'id')->where(fn ($query) => $query->where('is_purchases_description', false)->where('is_yuan_transfer', false))->whereNull('deleted_at'),
             ],
             'name' => ['required', 'string', 'max:255'],
             'transfer_type' => ['nullable', Rule::enum(OrderPaymentType::class)],

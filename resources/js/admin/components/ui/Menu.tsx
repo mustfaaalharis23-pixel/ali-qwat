@@ -12,6 +12,8 @@ export interface MenuItem {
     disabled?: boolean;
     /** A thin line between groups of items. */
     divider?: boolean;
+    /** A small title above the items, not clickable. */
+    heading?: boolean;
     /** The menu stays open after this item is chosen, as for a list of checkboxes. */
     keepOpen?: boolean;
 }
@@ -77,6 +79,7 @@ export function Menu({ trigger, items, align = 'end', placement = 'bottom' }: { 
                 >
                     {visible.map((item, index) => {
                         if (item.divider) return <div key={index} className="mx-2 my-1 h-px bg-line" />;
+                        if (item.heading) return <p key={index} className="px-2.5 py-1.5 text-xs font-medium text-muted">{item.label}</p>;
                         const className = cn(
                             'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.75 text-start text-[13px] transition-colors disabled:opacity-60',
                             item.tone === 'danger' ? 'text-danger hover:bg-danger-soft' : 'text-ink hover:bg-hover',

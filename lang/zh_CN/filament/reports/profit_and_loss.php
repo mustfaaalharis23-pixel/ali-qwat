@@ -61,6 +61,7 @@ return [
         'unconfirmed_purchases' => '待确认的采购',
         'supplier_balance' => '欠供应商款',
         'accountant_box' => '会计钱箱',
+        'yuan_box' => '人民币钱箱（按成本）',
         'cash_sales_box' => '现金销售钱箱',
         'postpaid_sales_box' => '赊账销售钱箱',
         'total' => '公司价值',

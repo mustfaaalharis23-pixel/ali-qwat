@@ -22,9 +22,13 @@ class GeneralDescriptionResource extends JsonResource
     {
         $can = ListsRecords::abilitiesOf($this->resource);
 
-        if ($this->is_purchases_description) {
+        if ($this->is_purchases_description || $this->is_yuan_transfer) {
             $can['delete'] = false;
             $can['force_delete'] = false;
+        }
+
+        if ($this->is_yuan_transfer) {
+            $can['update'] = false;
         }
 
         return [

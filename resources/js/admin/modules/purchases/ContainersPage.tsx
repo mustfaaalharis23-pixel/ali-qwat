@@ -7,7 +7,7 @@ import { date, number } from '../../lib/format';
 import { useCreateAnother, useForm, useSave } from '../../lib/form';
 import { useT } from '../../lib/i18n';
 import { CreateAnotherButton } from '../../components/CreateAnotherButton';
-import { Badge, Button, ButtonLink, Card, CardBody, CardHeader, ConfirmDialog, DescriptionList, Field, Input, Modal, MoneyInput, PageSpinner, Textarea, toast } from '../../components/ui';
+import { Badge, Button, ButtonLink, Card, CardBody, CardHeader, ConfirmDialog, DateInput, DescriptionList, Field, Input, Modal, MoneyInput, PageSpinner, Textarea, toast } from '../../components/ui';
 import { DataTable } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { RemoteMetric } from '../../components/MetricCard';
@@ -177,27 +177,23 @@ function ContainerForm({ container }: { container?: Container }) {
                     </Field>
                     <Field label={t(field('loading_date'))} error={form.errors.loading_date}>
                         {(id) => (
-                            <Input
+                            <DateInput
                                 id={id}
-                                type="date"
-                                dir="ltr"
                                 value={form.values.loading_date}
-                                onChange={(event) => {
-                                    form.set('loading_date', event.target.value);
-                                    form.set('expected_arrival_date', event.target.value ? addDays(event.target.value, DAYS_TO_ARRIVAL) : '');
+                                onChange={(picked) => {
+                                    form.set('loading_date', picked);
+                                    form.set('expected_arrival_date', picked ? addDays(picked, DAYS_TO_ARRIVAL) : '');
                                 }}
                             />
                         )}
                     </Field>
                     <Field label={t(field('expected_arrival_date'))} error={form.errors.expected_arrival_date} hint={t('filament/resources/container.hints.expected_arrival_date', { days: DAYS_TO_ARRIVAL })}>
                         {(id) => (
-                            <Input
+                            <DateInput
                                 id={id}
-                                type="date"
-                                dir="ltr"
                                 min={form.values.loading_date || undefined}
                                 value={form.values.expected_arrival_date}
-                                onChange={(event) => form.set('expected_arrival_date', event.target.value)}
+                                onChange={(picked) => form.set('expected_arrival_date', picked)}
                                 invalid={Boolean(form.errors.expected_arrival_date)}
                             />
                         )}

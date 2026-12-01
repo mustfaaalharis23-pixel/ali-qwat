@@ -6,7 +6,7 @@ import { CalendarRange, Download, FileBarChart, RefreshCw } from 'lucide-react';
 import { api, type Query } from '../../lib/api';
 import { cn } from '../../lib/format';
 import { useT } from '../../lib/i18n';
-import { Button, Empty, Field, Input, Skeleton, Toggle, toneOf, type Tone } from '../../components/ui';
+import { Button, DateInput, Empty, Field, Skeleton, Toggle, toneOf, type Tone } from '../../components/ui';
 
 /** A total as the server works it out: its label, its raw value, its Filament color, and its formatted text. */
 export interface ReportTotal {
@@ -123,21 +123,20 @@ export function PeriodBar({ from, to, onFetch, fetching, excelUrl, children }: {
         <div className="card mb-4 flex flex-col gap-4 p-4">
             <div className="flex flex-wrap items-end gap-3">
                 <Field label={single ? t('admin/reports.period.single_day') : t('admin.form.from')} className="w-full sm:w-44">
-                    {(id) => <Input id={id} type="date" max={today} value={draft.from} onChange={(event) => setDraft({ ...draft, from: event.target.value })} />}
+                    {(id) => <DateInput id={id} max={today} value={draft.from} onChange={(picked) => setDraft({ ...draft, from: picked })} />}
                 </Field>
                 {!single && (
                     <Field label={t('admin.form.until')} className="w-full sm:w-44" error={invalid ? t('filament/reports.period.incomplete') : undefined}>
                         {(id) => (
-                            <Input
+                            <DateInput
                                 id={id}
-                                type="date"
                                 min={draft.from || undefined}
                                 max={today}
                                 value={draft.to}
-                                onChange={(event) =>
+                                onChange={(picked) =>
                                     setDraft({
                                         ...draft,
-                                        to: event.target.value,
+                                        to: picked,
                                     })
                                 }
                             />

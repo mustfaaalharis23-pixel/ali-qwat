@@ -25,6 +25,7 @@ class DistributeSupplierPayoffTest extends TestCase
      */
     public function test_amount_is_split_from_the_oldest_invoice_to_the_newest(): void
     {
+        $this->fundYuanBox();
         $supplier = Supplier::factory()->create();
         $oldest = $this->purchaseInvoice($supplier, '2026-08-01', 1000);
         $newest = $this->purchaseInvoice($supplier, '2026-09-01', 500);
@@ -44,6 +45,7 @@ class DistributeSupplierPayoffTest extends TestCase
      */
     public function test_partly_paid_invoice_gets_only_its_remaining(): void
     {
+        $this->fundYuanBox();
         $supplier = Supplier::factory()->create();
         $older = $this->purchaseInvoice($supplier, '2026-08-01', 1000);
         Payoff::factory()->create(['invoice_id' => $older->id, 'amount' => 400]);
@@ -61,6 +63,7 @@ class DistributeSupplierPayoffTest extends TestCase
      */
     public function test_paying_the_whole_debt_pays_every_invoice(): void
     {
+        $this->fundYuanBox();
         $supplier = Supplier::factory()->create();
         $first = $this->purchaseInvoice($supplier, '2026-08-01', 1000);
         $second = $this->purchaseInvoice($supplier, '2026-09-01', 500);
@@ -77,6 +80,7 @@ class DistributeSupplierPayoffTest extends TestCase
      */
     public function test_other_suppliers_fully_paid_and_deleted_invoices_are_skipped(): void
     {
+        $this->fundYuanBox();
         $supplier = Supplier::factory()->create();
         $otherSuppliersInvoice = $this->purchaseInvoice(Supplier::factory()->create(), '2026-07-01', 1000);
         $fullyPaid = $this->purchaseInvoice($supplier, '2026-07-05', 300);
@@ -99,6 +103,7 @@ class DistributeSupplierPayoffTest extends TestCase
      */
     public function test_every_payoff_gets_the_date_entered(): void
     {
+        $this->fundYuanBox();
         $supplier = Supplier::factory()->create();
         $this->purchaseInvoice($supplier, '2026-08-01', 1000);
         $this->purchaseInvoice($supplier, '2026-09-01', 500);
@@ -167,6 +172,7 @@ class DistributeSupplierPayoffTest extends TestCase
      */
     public function test_user_with_the_payoff_create_permission_can_pay(): void
     {
+        $this->fundYuanBox();
         $user = User::factory()->create();
         DB::table('user_permissions')->insert(['user_id' => $user->id, 'permission' => 'payoff.create']);
         $supplier = Supplier::factory()->create();

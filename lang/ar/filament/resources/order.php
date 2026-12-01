@@ -6,6 +6,7 @@ return [
     'navigation_label' => 'الطلبات',
 
     'fields' => [
+        'dinar_rate' => 'سعر الصرف',
         'cost_price' => 'سعر التكلفة',
         'total_cost' => 'الكلفة الكلية',
         'profit' => 'الربح',
@@ -63,6 +64,10 @@ return [
     'packets_and_pieces' => ':packets باكيت · :pieces قطعة',
 
     'checkout' => [
+        'dinar_rate_unit' => 'ألف د.ع',
+        'per_dollar' => 'الدولار = :value د.ع',
+        'in_dollars' => 'بالدولار :amount',
+        'in_dollars_note' => 'بالدولار',
         'search' => 'ابحث عن مادة',
         'no_results' => 'لا توجد مواد مطابقة',
         'per_dozen' => 'للدرزن',
@@ -90,11 +95,16 @@ return [
         'total' => 'المجموع',
         'discount' => 'خصم',
         'discount_amount' => 'يعني :amount',
+        'discount_value' => 'قيمة الخصم',
+        'discount_too_big' => 'الخصم لازم يكون أقل من المجموع.',
         'subtotal' => 'المجموع قبل الخصم',
         'net_total' => 'الصافي',
         'price_by_system' => 'السعر النهائي يحدده النظام وقت البيع',
+        'rounding_note' => 'الأسعار بالدينار تتقرّب للأعلى لأقرب 250 دينار.',
         'optional' => 'اختياري',
         'weekly_payment_hint' => 'شكد متوقع يدفع الزبون كل أسبوع على هذا الأوردر. تذكير فقط.',
+        'weeks_to_finish' => 'يكمل المبلغ خلال :weeks أسبوع، تقريباً بتاريخ :date',
+        'last_payment' => '، وآخر دفعة :amount',
         'confirm' => 'تأكيد البيع',
         'not_enough' => 'الكمية غير متوفرة · باقي :packets باكيت (:dozens درزن)',
     ],

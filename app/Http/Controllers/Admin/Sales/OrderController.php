@@ -99,6 +99,9 @@ class OrderController extends Controller
             ...$resource->resolve(request()),
             'notes' => $record->notes,
             'discount' => round((float) $record->amount - (float) $record->total_amount, 2),
+            'dinar_rate' => $record->dinar_rate,
+            'discount_dinars' => $record->discount_dinars,
+            'total_dinars' => $record->totalInDinars(),
             'lines' => $record->items->map(fn (OrderItem $line): array => [
                 'id' => $line->id,
                 'item' => $line->item === null ? null : ['id' => $line->item->id, 'name' => $line->item->name],
@@ -146,6 +149,8 @@ class OrderController extends Controller
             'weekly_payment' => $order->weekly_payment === null ? null : (float) $order->weekly_payment,
             'down_payment' => $order->down_payment === null ? null : (float) $order->down_payment,
             'discount' => round((float) $order->amount - (float) $order->total_amount, 2),
+            'dinar_rate' => $order->dinar_rate,
+            'discount_dinars' => $order->discount_dinars,
             'has_payments' => $order->allocations()->exists(),
             'lines' => array_values(array_map(fn (array $line): array => [
                 'item_id' => $line['item_id'],
@@ -192,6 +197,8 @@ class OrderController extends Controller
             downPayment: filled($data['down_payment'] ?? null) ? (float) $data['down_payment'] : null,
             weeklyPayment: filled($data['weekly_payment'] ?? null) ? (float) $data['weekly_payment'] : null,
             discount: $cart->discount(),
+            dinarRate: filled($data['dinar_rate'] ?? null) ? (float) $data['dinar_rate'] : null,
+            discountDinars: $cart->discountDinars(),
         ));
 
         return response()->json(['data' => ['id' => $order->id], 'message' => __('admin/sales.orders.created')], 201);
@@ -216,6 +223,8 @@ class OrderController extends Controller
             notes: $data['notes'] ?? null,
             weeklyPayment: filled($data['weekly_payment'] ?? null) ? (float) $data['weekly_payment'] : null,
             discount: $cart->discount(),
+            dinarRate: filled($data['dinar_rate'] ?? null) ? (float) $data['dinar_rate'] : null,
+            discountDinars: $cart->discountDinars(),
         ));
 
         return response()->json(['data' => ['id' => $order->id], 'message' => __('admin.actions.saved')]);
@@ -289,6 +298,8 @@ class OrderController extends Controller
             'weekly_payment' => ['nullable', 'numeric'],
             'discount' => ['nullable', 'numeric', 'min:0'],
             'discount_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'dinar_rate' => ['nullable', 'numeric'],
+            'discount_dinars' => ['nullable', 'numeric', 'min:0'],
             'lines' => ['present', 'array'],
             'lines.*.item_id' => ['required', 'integer'],
             'lines.*.lens_power_id' => ['nullable', 'integer'],
@@ -303,6 +314,8 @@ class OrderController extends Controller
             'weekly_payment' => __('filament/resources/order.fields.weekly_payment'),
             'discount' => __('filament/resources/order.fields.discount'),
             'discount_percent' => __('filament/resources/order.fields.discount'),
+            'dinar_rate' => __('filament/resources/order.fields.dinar_rate'),
+            'discount_dinars' => __('filament/resources/order.fields.discount'),
             'lines' => __('filament/resources/order.fields.items'),
             'lines.*.packets' => __('filament/resources/order.fields.packets'),
         ]);
@@ -315,7 +328,13 @@ class OrderController extends Controller
      */
     private function cartOf(Request $request, ?Order $order = null): CheckoutCart
     {
-        $cart = CheckoutCart::from(['lines' => $request->input('lines', []), 'discount' => $request->input('discount'), 'discount_percent' => $request->input('discount_percent')], $order);
+        $cart = CheckoutCart::from([
+            'lines' => $request->input('lines', []),
+            'discount' => $request->input('discount'),
+            'discount_dinars' => $request->input('discount_dinars'),
+            'discount_percent' => $request->input('discount_percent'),
+            'dinar_rate' => $request->input('dinar_rate'),
+        ], $order);
 
         if ($cart->isEmpty()) {
             throw ValidationException::withMessages(['lines' => __('filament/resources/order.checkout.cart_empty')]);

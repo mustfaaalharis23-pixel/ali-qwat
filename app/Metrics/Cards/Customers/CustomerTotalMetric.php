@@ -9,7 +9,7 @@ use App\Models\Customer;
 
 /**
  * The template of the total cards on a customer's page: the customer comes from the page,
- * the numbers are overall totals so there is no range list, and amounts are in Iraqi dinar.
+ * the numbers are overall totals so there is no range list, and amounts are in US dollars.
  */
 abstract class CustomerTotalMetric extends ValueMetric
 {
@@ -30,6 +30,6 @@ abstract class CustomerTotalMetric extends ValueMetric
 
     protected function currency(): ?Currency
     {
-        return Currency::IraqiDinar;
+        return Currency::UsDollar;
     }
 }

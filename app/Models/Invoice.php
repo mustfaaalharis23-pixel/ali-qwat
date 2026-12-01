@@ -7,6 +7,7 @@ use App\Enums\InvoiceConfirmation;
 use App\Enums\InvoiceStage;
 use App\Enums\InvoiceStatus;
 use App\Enums\InvoiceType;
+use App\Invoices\YuanBox;
 use App\Metrics\Period;
 use App\Observers\StockObserver;
 use Carbon\CarbonImmutable;
@@ -20,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 #[ObservedBy(StockObserver::class)]
@@ -113,6 +115,7 @@ class Invoice extends BaseModel
         static::deleting(function (Invoice $invoice): void {
             $invoice->ensureHasNoPayoffs();
             $invoice->ensureHasNoCustomerPayment();
+            $invoice->ensureItsYuanAreStillInTheBox();
         });
 
         static::deleted(function (Invoice $invoice): void {
@@ -187,11 +190,16 @@ class Invoice extends BaseModel
     }
 
     /**
-     * Whether this invoice moves money out of a sales box: one of its lines is under a description that has a transfer type.
-     * Such an invoice is created only by a cashier money transfer or a customer payment, so it is read only on the screens.
+     * Whether this invoice only moves money between the boxes: one of its lines is under a description that has a transfer type,
+     * or it is a transfer to China. Such an invoice is created only by a cashier money transfer, a customer payment, or a transfer
+     * to China, so it is read only on the screens.
      */
     public function isMoneyTransfer(): bool
     {
+        if ($this->isYuanTransfer()) {
+            return true;
+        }
+
         if (array_key_exists('is_money_transfer', $this->attributes)) {
             return (bool) $this->attributes['is_money_transfer'];
         }
@@ -200,6 +208,14 @@ class Invoice extends BaseModel
             ->withTrashed()
             ->whereHas('specificDescription', fn (Builder $query): Builder => $query->withTrashed()->whereNotNull('transfer_type'))
             ->exists();
+    }
+
+    /**
+     * Whether this invoice is a transfer to China: dollars sent from the accountant's box and changed into the yuan it keeps.
+     */
+    public function isYuanTransfer(): bool
+    {
+        return (int) $this->general_description_id === (int) GeneralDescription::yuanTransfer()->id;
     }
 
     /**
@@ -227,7 +243,8 @@ class Invoice extends BaseModel
     }
 
     /**
-     * The general expenses: the expenses without the purchase invoices.
+     * The general expenses: the expenses without the purchase invoices and without the transfers to China,
+     * which only move money to the yuan box.
      *
      * @param  Builder<self>  $query
      */
@@ -236,7 +253,20 @@ class Invoice extends BaseModel
     {
         $query
             ->expenses()
-            ->where('general_description_id', '!=', GeneralDescription::purchases()->id);
+            ->where('general_description_id', '!=', GeneralDescription::purchases()->id)
+            ->whereNotIn('general_description_id', GeneralDescription::query()->select('id')->where('is_yuan_transfer', true));
+    }
+
+    /**
+     * The transfers to China: the dollars sent from the accountant's box to be changed into yuan, each keeping its yuan.
+     * This is the only definition of a transfer to China in queries.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function yuanTransfers(Builder $query): void
+    {
+        $query->whereIn('general_description_id', GeneralDescription::query()->select('id')->where('is_yuan_transfer', true));
     }
 
     /**
@@ -293,8 +323,9 @@ class Invoice extends BaseModel
 
     /**
      * The external revenues: the revenues that are a profit of their own, next to the profit of the sales.
-     * They are the input invoices without the money transfers, whose money comes from the sales and is counted there,
-     * and without the capital movements, which are not earned. This is the only definition of an external revenue.
+     * They are the input invoices with a line that is not a money transfer, whose money comes from the sales and is counted there,
+     * and without the capital movements, which are not earned. The exchange difference of a cash transfer is such a line,
+     * so only its transfer line is left out (see ProfitAndLoss). This is the only definition of an external revenue.
      *
      * @param  Builder<self>  $query
      */
@@ -304,9 +335,8 @@ class Invoice extends BaseModel
         $query
             ->revenues()
             ->whereDoesntHave('generalDescription', fn (Builder $query): Builder => $query->withTrashed()->capitalMovements())
-            ->whereDoesntHave('items', fn (Builder $query): Builder => $query
-                ->withTrashed()
-                ->whereHas('specificDescription', fn (Builder $query): Builder => $query->withTrashed()->whereNotNull('transfer_type')));
+            ->whereHas('items', fn (Builder $query): Builder => $query
+                ->whereDoesntHave('specificDescription', fn (Builder $query): Builder => $query->withTrashed()->whereNotNull('transfer_type')));
     }
 
     /**
@@ -448,52 +478,72 @@ class Invoice extends BaseModel
     }
 
     /**
-     * The accountant's box inside the period: what was paid on the revenues minus what was paid on the expenses.
+     * The accountant's box in dollars inside the period: what was paid on the revenues minus what was paid on the general
+     * expenses and what was sent to China. A supplier is paid from the yuan box (see YuanBox), so a payoff never touches this box:
+     * its dollars left it with the transfer to China that bought the yuan.
      * This is the only definition of the accountant's box.
      */
     public static function accountantBalance(Period $period): float
     {
         $revenues = (float) $period->applyTo(static::query()->revenues(), 'date')->sum('paid_amount');
-        $expenses = (float) $period->applyTo(static::query()->expenses(), 'date')->sum('paid_amount');
+        $generalExpenses = (float) $period->applyTo(static::query()->generalExpenses(), 'date')->sum('paid_amount');
+        $sentToChina = (float) $period->applyTo(static::query()->yuanTransfers(), 'date')->sum('paid_amount');
 
-        return $revenues - $expenses;
+        return round($revenues - $generalExpenses - $sentToChina, 2);
     }
 
     /**
-     * What the company owed its suppliers at the end of that day: the remaining of the purchase invoices dated up to it.
-     * What was paid on an invoice is counted on the invoice's own date, exactly like the accountant's box counts it,
-     * so the money that left the box and the debt that went down always agree.
-     * Unlike the total debt, this looks back in time and counts every purchase invoice, even one that is fully paid,
-     * and a return invoice lowers the balance because its remaining is negative.
+     * Adds up a yuan column of purchase invoices in dollars, each at its own exchange rate.
+     * An invoice without a rate cannot be turned into dollars, so it adds nothing.
+     *
+     * @param  Builder<self>  $purchases
+     */
+    private static function sumInDollars(Builder $purchases, string $yuanColumn): float
+    {
+        return (float) $purchases->sum(DB::raw("{$yuanColumn} / NULLIF(exchange_rate, 0)"));
+    }
+
+    /**
+     * What the company owed its suppliers in dollars at the end of that day: the amounts of the purchase invoices dated up to it,
+     * minus the payoffs dated up to it, each at its invoice's own exchange rate.
+     * A payoff counts on its own date, exactly like the yuan box counts it, so the yuan that left the box and the debt that went
+     * down always agree, and paying an old invoice never changes a month that is closed.
+     * Unlike the total debt, this looks back in time and counts every purchase invoice, even one that is fully paid.
      * This is the only definition of what was owed to the suppliers at a moment.
      */
     public static function supplierBalanceAt(CarbonImmutable $moment): float
     {
-        return (float) (new Period(null, $moment))
-            ->applyTo(static::query()->purchases(), 'date')
-            ->sum('remaining');
+        $upToTheMoment = new Period(null, $moment);
+
+        $sums = DB::query()
+            ->selectSub($upToTheMoment->applyTo(static::query()->purchases(), 'date')->selectRaw('COALESCE(SUM(amount / NULLIF(exchange_rate, 0)), 0)'), 'owed')
+            ->selectSub(Payoff::paidInDollarsQuery($upToTheMoment), 'paid')
+            ->first();
+
+        return (float) $sums->owed - (float) $sums->paid;
     }
 
     /**
-     * The goods that were bought and not in the stock yet at the end of that day: the amounts of the purchase invoices
+     * The goods that were bought and not in the stock yet at the end of that day, in dollars: the amounts of the purchase invoices
      * dated up to it that both sides did not confirm. The company already owes them, and their goods enter the stock
      * only when both sides confirm, so they are held here at what they were bought for.
      * This is the only definition of the purchases waiting for a confirmation at a moment.
      */
     public static function unconfirmedPurchasesAt(CarbonImmutable $moment): float
     {
-        return (float) (new Period(null, $moment))
-            ->applyTo(static::query()->purchases()->where('status', '!=', InvoiceStatus::Confirmed), 'date')
-            ->sum('amount');
+        return static::sumInDollars(
+            (new Period(null, $moment))->applyTo(static::query()->purchases()->where('status', '!=', InvoiceStatus::Confirmed), 'date'),
+            'amount',
+        );
     }
 
     /**
-     * The purchases of the period: the sum of the amounts of the purchase invoices dated inside it, whatever their
+     * The purchases of the period in dollars: the sum of the amounts of the purchase invoices dated inside it, whatever their
      * confirmation, paid or still owed. Deleted invoices are not counted. This is the only definition of the purchases of a period.
      */
     public static function purchasesAmount(Period $period): float
     {
-        return (float) $period->applyTo(static::query()->purchases(), 'date')->sum('amount');
+        return static::sumInDollars($period->applyTo(static::query()->purchases(), 'date'), 'amount');
     }
 
     /**
@@ -514,6 +564,7 @@ class Invoice extends BaseModel
      * The amount in US dollars is the sum of the lines' prices in dollars (none without an exchange rate), and the transport cost
      * in US dollars the sum of the lines' transport costs (none without a price of one CBM).
      * The amount and the transport cost in Iraqi dinars are the sums of the lines' (none without both rates).
+     * Those dollars and dinars are a purchase invoice's only: a general invoice keeps its own, such as the dinars of a cashier transfer.
      * A deleted invoice keeps its amount and its CBM.
      */
     public function recalculateAmounts(): void
@@ -524,11 +575,15 @@ class Invoice extends BaseModel
 
         $this->amount = (float) $this->items()->sum('price');
         $this->cbm = (float) $this->items()->sum('cbm');
-        $this->amount_usd = $this->exchange_rate > 0 ? (float) $this->items()->sum('price_usd') : null;
-        $this->transport_cost_usd = $this->cbm_price !== null ? (float) $this->items()->sum('transport_cost_usd') : null;
-        $hasDinarCosts = $this->exchange_rate > 0 && $this->dinarsPerDollar() !== null;
-        $this->amount_iqd = $hasDinarCosts ? (float) $this->items()->sum('price_iqd') : null;
-        $this->transport_cost_iqd = $hasDinarCosts && $this->cbm_price !== null ? (float) $this->items()->sum('transport_cost_iqd') : null;
+
+        if ($this->isPurchase()) {
+            $this->amount_usd = $this->exchange_rate > 0 ? (float) $this->items()->sum('price_usd') : null;
+            $this->transport_cost_usd = $this->cbm_price !== null ? (float) $this->items()->sum('transport_cost_usd') : null;
+            $hasDinarCosts = $this->exchange_rate > 0 && $this->dinarsPerDollar() !== null;
+            $this->amount_iqd = $hasDinarCosts ? (float) $this->items()->sum('price_iqd') : null;
+            $this->transport_cost_iqd = $hasDinarCosts && $this->cbm_price !== null ? (float) $this->items()->sum('transport_cost_iqd') : null;
+        }
+
         $this->save();
     }
 
@@ -859,6 +914,27 @@ class Invoice extends BaseModel
     }
 
     /**
+     * A transfer to China is deleted only while the yuan box still holds its yuan and what they cost, so the box never goes
+     * below zero. Once its yuan were paid out, the payoffs are deleted first.
+     *
+     * @throws ValidationException
+     */
+    protected function ensureItsYuanAreStillInTheBox(): void
+    {
+        if (! $this->isYuanTransfer()) {
+            return;
+        }
+
+        $box = new YuanBox;
+
+        if ($box->yuan() + 0.004 < (float) $this->amount_cny || $box->cost() + 0.004 < (float) $this->amount) {
+            throw ValidationException::withMessages([
+                'invoice' => __('invoices.validation.yuan_transfer_was_paid_out'),
+            ]);
+        }
+    }
+
+    /**
      * A purchase invoice is a debt: its payoffs are paid, and the rest remains. A general invoice is always fully paid.
      */
     protected function applyPaymentAmounts(): void
@@ -869,7 +945,7 @@ class Invoice extends BaseModel
             $paidAmount = $this->exists ? (float) $this->payoffs()->sum('amount') : 0.0;
 
             $this->paid_amount = $paidAmount;
-            $this->remaining = $amount - $paidAmount;
+            $this->remaining = round($amount - $paidAmount, 2);
 
             return;
         }
@@ -901,6 +977,7 @@ class Invoice extends BaseModel
             'exchange_rate' => 'float',
             'amount_usd' => 'float',
             'amount_iqd' => 'float',
+            'amount_cny' => 'float',
             'dinar_rate' => 'float',
             'transport_cost_iqd' => 'float',
             'transport_cost_usd' => 'float',

@@ -23,8 +23,10 @@ return [
         'view' => '显示方式', 'view_cards' => '卡片视图', 'view_table' => '表格视图',
     ],
     'form' => ['choose' => '请选择…', 'optional' => '可选', 'required' => '必填', 'none' => '无', 'from' => '从', 'until' => '至'],
+    'date_picker' => ['choose' => '选择日期', 'today' => '今天', 'clear' => '清除', 'previous_month' => '上个月', 'next_month' => '下个月', 'previous_year' => '上一年', 'next_year' => '下一年', 'months' => '选择月份'],
     'metrics' => ['example' => '示例'],
     'layout' => ['menu' => '菜单', 'theme' => '切换浅色或深色', 'logout' => '退出登录', 'search' => '搜索…', 'command_placeholder' => '跳转到页面…', 'subtitle' => '管理后台', 'theme_light' => '浅色', 'theme_dark' => '深色', 'theme_system' => '跟随系统'],
+    'quick_create' => ['open' => '新建', 'title' => '快速创建', 'order' => '新建订单', 'purchase_invoice' => '新建采购发票', 'general_invoice' => '新建通用单据', 'customer' => '新建客户', 'item' => '新建商品', 'supplier' => '新建供应商', 'container' => '新建集装箱'],
     'login' => [
         'title' => '登录', 'subtitle' => '欢迎回来，请登录以继续。', 'email' => '电子邮箱', 'password' => '密码',
         'remember' => '保持登录', 'submit' => '登录',
@@ -34,6 +36,8 @@ return [
         'go_home' => '返回首页',
     ],
     'home' => [
+        'all_pages' => '全部页面',
+        'dashboards' => '仪表盘',
         'action_new_order' => '新建订单',
         'action_new_order_hint' => '从库存销售',
         'action_new_purchase' => '新建采购发票',

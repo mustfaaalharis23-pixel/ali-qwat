@@ -61,6 +61,7 @@ return [
         'unconfirmed_purchases' => 'مشتريات قيد التأكيد',
         'supplier_balance' => 'المستحق للموردين',
         'accountant_box' => 'صندوق المحاسب',
+        'yuan_box' => 'صندوق اليوان (بكلفته)',
         'cash_sales_box' => 'صندوق مبيعات الكاش',
         'postpaid_sales_box' => 'صندوق مبيعات الآجل',
         'total' => 'قيمة الشركة',

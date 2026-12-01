@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin\Purchases;
 use App\Http\Controllers\Admin\Concerns\ListsRecords;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Admin\Purchases\PayoffResource;
+use App\Invoices\YuanBox;
 use App\Models\Invoice;
 use App\Models\Payoff;
 use Closure;
@@ -38,6 +39,7 @@ class PayoffController extends Controller
         return PayoffResource::collection($payoffs)->additional([
             'can' => ['create' => ! $record->trashed() && Gate::allows('create', Payoff::class)],
             'remaining' => (float) $record->remaining,
+            'yuan_box' => (new YuanBox)->yuan(),
         ]);
     }
 
@@ -46,10 +48,10 @@ class PayoffController extends Controller
         $record = Invoice::query()->purchases()->findOrFail($invoice);
         Gate::authorize('create', Payoff::class);
 
-        $payoff = Payoff::query()->create([
-            ...$this->validated($request, round((float) $record->remaining, 2)),
-            'invoice_id' => $record->id,
-        ]);
+        $data = $this->validated($request, round((float) $record->remaining, 2));
+        (new YuanBox)->ensureCovers((float) $data['amount']);
+
+        $payoff = Payoff::query()->create([...$data, 'invoice_id' => $record->id]);
 
         return (new PayoffResource($payoff))->response()->setStatusCode(201);
     }
@@ -60,7 +62,10 @@ class PayoffController extends Controller
         abort_if($payoff->is_initial_payment, 403);
 
         $invoice = Invoice::withTrashed()->findOrFail($payoff->invoice_id);
-        $payoff->update($this->validated($request, round((float) $invoice->remaining + (float) $payoff->amount, 2)));
+        $data = $this->validated($request, round((float) $invoice->remaining + (float) $payoff->amount, 2));
+        (new YuanBox)->ensureCovers((float) $data['amount'], alreadyTaken: (float) $payoff->amount);
+
+        $payoff->update($data);
 
         return new PayoffResource($payoff);
     }
@@ -79,6 +84,7 @@ class PayoffController extends Controller
     {
         $record = Payoff::onlyTrashed()->findOrFail($payoff);
         Gate::authorize('restore', $record);
+        (new YuanBox)->ensureCovers((float) $record->amount);
 
         $record->restore();
 

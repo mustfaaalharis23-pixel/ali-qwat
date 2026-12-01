@@ -8,7 +8,7 @@ use App\Metrics\Currency;
 use App\Metrics\MetricRange;
 
 /**
- * The accountant's box in Iraqi dinar. It has only one range, all, so no range list is shown.
+ * The accountant's box in US dollars. It has only one range, all, so no range list is shown.
  */
 class AccountantBalanceMetric extends ValueMetric
 {
@@ -44,6 +44,6 @@ class AccountantBalanceMetric extends ValueMetric
 
     protected function currency(): ?Currency
     {
-        return Currency::IraqiDinar;
+        return Currency::UsDollar;
     }
 }

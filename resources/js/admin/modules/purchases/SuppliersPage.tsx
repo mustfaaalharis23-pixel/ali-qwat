@@ -3,10 +3,11 @@ import { useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banknote, Building2, FileText, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { api } from '../../lib/api';
+import { number } from '../../lib/format';
 import { useCreateAnother, useForm, useSave } from '../../lib/form';
 import { useT } from '../../lib/i18n';
 import { CreateAnotherButton } from '../../components/CreateAnotherButton';
-import { Badge, Button, ButtonLink, Card, CardBody, CardHeader, DescriptionList, Field, Input, Modal, MoneyInput, PageSpinner, Tabs, Textarea, toast } from '../../components/ui';
+import { Badge, Button, ButtonLink, Card, CardBody, CardHeader, DateInput, DescriptionList, Field, Input, Modal, MoneyInput, PageSpinner, Tabs, Textarea, toast } from '../../components/ui';
 import { DataTable } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { RemoteMetric } from '../../components/MetricCard';
@@ -35,7 +36,7 @@ const field = (name: string) => `filament/resources/supplier.fields.${name}`;
 function PayDialog({ supplier, onClose }: { supplier: Supplier; onClose: () => void }) {
     const t = useT();
     const key = (name: string) => t(`filament/resources/supplier.actions.distribute_payoff.${name}`, { supplier: supplier.name_ar });
-    const { data } = useQuery({ queryKey: ['purchases', 'supplier-debt-text', supplier.id], queryFn: () => api.get<{ debt: number; description: string }>(`/suppliers/${supplier.id}/debt`), gcTime: 0 });
+    const { data } = useQuery({ queryKey: ['purchases', 'supplier-debt-text', supplier.id], queryFn: () => api.get<{ debt: number; description: string; yuan_box: number }>(`/suppliers/${supplier.id}/debt`), gcTime: 0 });
     const form = useForm({ amount: '', date: new Date().toISOString().slice(0, 10) });
     const pay = useSave((body: typeof form.values) => api.post<{ message: string }>(`/suppliers/${supplier.id}/distribute-payoff`, body), {
         invalidate: ['list', 'record', 'metric', 'purchases'],
@@ -62,11 +63,16 @@ function PayDialog({ supplier, onClose }: { supplier: Supplier; onClose: () => v
             }
         >
             <div className="grid gap-4 sm:grid-cols-2">
-                <Field label={key('amount')} error={form.errors.amount} required>
+                <Field
+                    label={key('amount')}
+                    error={form.errors.amount}
+                    hint={data && <span className={data.yuan_box <= 0 ? 'text-danger' : 'text-info'}>{t('metrics.yuan_box.available', { amount: `${number(data.yuan_box)} ¥` })}</span>}
+                    required
+                >
                     {(id) => <MoneyInput id={id} autoFocus value={form.values.amount} onChange={(value) => form.set('amount', value)} invalid={Boolean(form.errors.amount)} />}
                 </Field>
                 <Field label={key('date')} error={form.errors.date} required>
-                    {(id) => <Input id={id} type="date" dir="ltr" value={form.values.date} onChange={(event) => form.set('date', event.target.value)} invalid={Boolean(form.errors.date)} />}
+                    {(id) => <DateInput id={id} value={form.values.date} onChange={(picked) => form.set('date', picked)} invalid={Boolean(form.errors.date)} />}
                 </Field>
             </div>
         </Modal>

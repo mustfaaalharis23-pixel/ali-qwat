@@ -4,6 +4,7 @@ namespace App\Http\Requests\Admin\Purchases;
 
 use App\Enums\ExchangeRateSource;
 use App\Invoices\FetchExchangeRate;
+use App\Invoices\YuanBox;
 use App\Models\Invoice;
 use App\Models\Item;
 use App\Models\SpecificDescription;
@@ -16,11 +17,13 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Number;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * What the purchase invoice form sends, checked by the same rules as the panel's form: a line is typed in packets or in dozens
  * (dozens must make whole packets), the packets of its groups add up to its packets, the pieces of its colors fill one packet,
- * the dollar rate is written as the market writes it, and the initial payment is never more than the invoice.
+ * the dollar rate is written as the market writes it, and the initial payment is never more than the invoice
+ * or than the yuan the yuan box holds.
  * The yuan rate is read only when the user may change it; the price of one CBM only until the invoice entered a container.
  * Everything else is the models' own rules, applied when the invoice is saved.
  */
@@ -194,6 +197,16 @@ class PurchaseInvoiceRequest extends FormRequest
             $rules['initial_payment'] = ['nullable', 'numeric', 'min:0', function (string $attribute, mixed $value, Closure $fail): void {
                 if (filled($value) && (float) $value > $this->linesTotal() + 0.0001) {
                     $fail(__('filament/resources/purchase_invoice.validation.initial_payment_above_amount'));
+
+                    return;
+                }
+
+                if (filled($value) && (float) $value > 0) {
+                    try {
+                        (new YuanBox)->ensureCovers((float) $value, $attribute);
+                    } catch (ValidationException $exception) {
+                        $fail($exception->errors()[$attribute][0] ?? $exception->getMessage());
+                    }
                 }
             }];
         }

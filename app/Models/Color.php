@@ -5,6 +5,7 @@ namespace App\Models;
 use Database\Factories\ColorFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Validation\ValidationException;
@@ -44,7 +45,7 @@ class Color extends BaseModel
     }
 
     /**
-     * A color that is in the packets of a purchase line cannot be deleted.
+     * A color that is in the packets of a purchase line, or in a ready color set, cannot be deleted.
      */
     protected static function booted(): void
     {
@@ -64,6 +65,16 @@ class Color extends BaseModel
     }
 
     /**
+     * The ready color sets that hold this color, deleted ones too.
+     *
+     * @return BelongsToMany<ColorSet, $this>
+     */
+    public function colorSets(): BelongsToMany
+    {
+        return $this->belongsToMany(ColorSet::class)->withTrashed();
+    }
+
+    /**
      * @throws ValidationException
      */
     protected function ensureIsOnNoLine(): void
@@ -71,6 +82,12 @@ class Color extends BaseModel
         if ($this->invoiceItemColors()->withTrashed()->exists()) {
             throw ValidationException::withMessages([
                 'invoice_items' => __('invoices.validation.color_on_lines'),
+            ]);
+        }
+
+        if ($this->colorSets()->exists()) {
+            throw ValidationException::withMessages([
+                'color_sets' => __('invoices.validation.color_in_sets'),
             ]);
         }
     }

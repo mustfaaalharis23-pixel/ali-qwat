@@ -102,6 +102,12 @@ class ReadPurchaseExcel
             throw ValidationException::withMessages(['file' => __('invoices.excel.items_template')]);
         }
 
+        if (PurchaseExcelTemplate::isOfficial($rows[1] ?? [])) {
+            $columns = ExcelTemplate::columnPositions($rows[1], [PurchaseExcelTemplate::OFFICIAL_HEADINGS], __('invoices.excel.not_the_template'));
+
+            return $this->readTemplate($rows, $columns, PurchaseExcelTemplate::FIRST_OFFICIAL_ROW);
+        }
+
         $translations = array_map(PurchaseExcelTemplate::translations(...), array_keys(config('app.locales')));
         $templateColumns = ExcelTemplate::columnPositions($rows[self::HEADER_ROW] ?? [], array_column($translations, 'columns'), __('invoices.excel.not_the_template'));
         $titles = [PurchaseExcelTemplate::MARKER, ...array_column($translations, 'order_title')];
@@ -193,7 +199,7 @@ class ReadPurchaseExcel
      * @param  array<string, string>  $columns
      * @return array<string, mixed>
      */
-    private function readTemplate(array $rows, array $columns): array
+    private function readTemplate(array $rows, array $columns, int $firstRow = PurchaseExcelTemplate::FIRST_DATA_ROW): array
     {
         if ($columns === []) {
             throw ValidationException::withMessages(['file' => __('invoices.excel.not_the_template')]);
@@ -201,12 +207,12 @@ class ReadPurchaseExcel
 
         $items = [];
         foreach ($rows as $number => $row) {
-            if ($number < PurchaseExcelTemplate::FIRST_DATA_ROW) {
+            if ($number < $firstRow) {
                 continue;
             }
 
             $cells = array_filter(array_map(fn (string $position): mixed => $row[$position] ?? null, $columns), fn (mixed $value): bool => $value !== null);
-            if ($cells !== []) {
+            if ($cells !== [] && ! $this->holdsNoItem($cells)) {
                 $items[$number] = ['code' => $this->text($cells['A'] ?? null) ?? '', 'cells' => $cells];
             }
         }
@@ -229,6 +235,17 @@ class ReadPurchaseExcel
                 'read' => $this->summary($lines, requireEveryLine: true),
             ],
         ];
+    }
+
+    /**
+     * The template's example row, or a row holding nothing but the zero of its amount formula.
+     *
+     * @param  array<string, mixed>  $cells
+     */
+    private function holdsNoItem(array $cells): bool
+    {
+        return $this->text($cells['A'] ?? null) === PurchaseExcelTemplate::EXAMPLE_CODE
+            || (array_keys($cells) === ['K'] && $this->number($cells['K']) === 0);
     }
 
     /**
@@ -557,7 +574,7 @@ class ReadPurchaseExcel
         }
 
         if ($template) {
-            $matches = $this->templateEntries($text, '/^([+-]?\d+(?:\.\d+)?)\s*[:：]\s*([1-9]\d*)$/u', 'powers_unreadable', $issues, $row);
+            $matches = $this->templateEntries($text, '/^([+-]?\d+(?:\.\d+)?)\s*[:：-]\s*([1-9]\d*)$/u', 'powers_unreadable', $issues, $row);
         } else {
             preg_match_all(self::POWER, $text, $matches, PREG_SET_ORDER);
             $this->reportLeftover($text, self::POWER, 'powers_unreadable', $issues, $row);

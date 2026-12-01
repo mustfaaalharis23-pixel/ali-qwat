@@ -50,6 +50,7 @@ class PurchaseLineResource extends JsonResource
             'price_usd' => $this->price_usd,
             'transport_cost_usd' => $this->transport_cost_usd,
             'transport_cost_per_piece_usd' => $this->transport_cost_per_piece_usd,
+            'final_unit_cost_usd' => $this->final_unit_cost_usd,
             'unit_cost_iqd' => $this->unit_cost_iqd,
             'price_iqd' => $this->price_iqd,
             'transport_cost_iqd' => $this->transport_cost_iqd,

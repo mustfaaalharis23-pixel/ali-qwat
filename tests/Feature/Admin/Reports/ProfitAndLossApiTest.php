@@ -90,7 +90,7 @@ class ProfitAndLossApiTest extends TestCase
         $this->assertEquals(300, $response->json('expenses.total'));
         $this->assertEquals(400, $response->json('summary.net_profit'));
         $this->assertSame('2026-09-30', substr($response->json('summary.value_at_start.moment'), 0, 10));
-        $this->assertCount(6, $response->json('summary.value_at_start.parts'));
+        $this->assertCount(7, $response->json('summary.value_at_start.parts'));
     }
 
     /**

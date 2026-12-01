@@ -63,7 +63,8 @@ class OrderItem extends BaseModel
             $item->ensureQuantityAndPriceArePositive();
             $item->ensurePiecesAreWholePackets();
             $item->ensureTheItemHasEnoughStock();
-            $item->total_price = $item->price * $item->quantity;
+            $item->total_price = round($item->price * $item->quantity, 2);
+            $item->applyDinars();
             $item->applyPackageSize();
             $item->applyCostAndProfit();
             $item->ensureDiscountFits();
@@ -189,6 +190,25 @@ class OrderItem extends BaseModel
     }
 
     /**
+     * A line of an order sold in dinars is priced in dinars: its dozen price rounded up to 250 dinars × its dozens, rounded up again
+     * (see Order::lineInDinars()). Its dollars then come from its dinars at the order's rate, so the rounding is part of what it sold for.
+     * A line of an order without a rate stays in dollars only.
+     */
+    protected function applyDinars(): void
+    {
+        $dinarRate = Order::withTrashed()->whereKey($this->order_id)->value('dinar_rate');
+
+        if ($dinarRate === null) {
+            $this->total_dinars = null;
+
+            return;
+        }
+
+        $this->total_dinars = Order::lineInDinars((float) $this->price, (int) $this->pieces, (float) $dinarRate);
+        $this->total_price = round($this->total_dinars / ((float) $dinarRate * 10), 2);
+    }
+
+    /**
      * The line keeps what a dozen of its item cost us the moment it was sold: the cost price is taken from the item when the line
      * is created, and when the line is moved to another item, and it never changes after that, not even when a later
      * purchase changes the item's cost. The line's cost and profit are worked out from it and from the dozens,
@@ -202,8 +222,8 @@ class OrderItem extends BaseModel
 
         $costPrice = (float) $this->cost_price;
 
-        $this->total_cost = $costPrice * (float) $this->quantity;
-        $this->profit = (float) $this->total_price - (float) $this->discount - (float) $this->total_cost;
+        $this->total_cost = round($costPrice * (float) $this->quantity, 2);
+        $this->profit = round((float) $this->total_price - (float) $this->discount - (float) $this->total_cost, 2);
     }
 
     /**
@@ -400,6 +420,7 @@ class OrderItem extends BaseModel
             'package_size' => 'integer',
             'price' => 'float',
             'total_price' => 'float',
+            'total_dinars' => 'float',
             'discount' => 'float',
             'cost_price' => 'float',
             'total_cost' => 'float',

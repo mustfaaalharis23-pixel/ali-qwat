@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlarmClock, ArrowUpRight, Banknote, BellRing, CalendarCheck, ChartLine, CircleCheck, CircleUser, FileText, Phone, ShoppingBag, ShoppingCart, TriangleAlert } from 'lucide-react';
+import { AlarmClock, ArrowUpRight, Banknote, BellRing, CalendarCheck, ChartLine, ChevronRight, CircleCheck, CircleUser, FileText, Phone, ShoppingBag, ShoppingCart, TriangleAlert } from 'lucide-react';
 import { api } from '../../lib/api';
 import { cn, date, number } from '../../lib/format';
 import { useT } from '../../lib/i18n';
 import { useSession } from '../../lib/session';
 import { useNavigation } from '../../layout/AppLayout';
-import { Badge, Button, ButtonLink, Card, CardHeader, Empty, Skeleton, Tabs } from '../../components/ui';
+import { Badge, Button, ButtonLink, Card, CardHeader, Empty, NavIcon, Skeleton, Tabs } from '../../components/ui';
 import { RemoteMetric } from '../../components/MetricCard';
 import { PageHeader } from '../../components/PageHeader';
 import { PayDebtModal } from '../sales/PayDebtModal';
@@ -37,6 +37,16 @@ interface CustomerReminders {
 }
 
 const isLate = (row: Reminder) => row.late > 0.0001;
+
+const GROUP_ICONS: Record<string, string> = {
+    sales: 'o-shopping-bag',
+    purchases: 'o-shopping-cart',
+    items_management: 'o-cube',
+    lenses: 'o-eye',
+    accounting: 'o-banknotes',
+    reports: 'o-chart-bar',
+    system_administration: 'o-rectangle-stack',
+};
 
 /** The reminders grouped by customer, each customer where their first order shows (the late first). */
 function byCustomer(rows: Reminder[]): CustomerReminders[] {
@@ -73,6 +83,9 @@ export function HomePage() {
         { path: '/financial-dashboard', when: '/financial-dashboard', label: t('filament/pages/financial_dashboard.title'), hint: t('admin.home.action_financial_hint'), icon: <ChartLine className="size-4.5" /> },
     ].filter((action) => paths.has(action.when));
     const canSeeMoney = paths.has('/financial-dashboard');
+    const sections = (navigation?.groups ?? [])
+        .map((group) => ({ ...group, items: group.items.filter((item) => item.key !== 'home') }))
+        .filter((group) => group.items.length > 0);
     const today = new Intl.DateTimeFormat(document.documentElement.lang || 'ar', { weekday: 'long', day: 'numeric', month: 'long', numberingSystem: 'latn' }).format(new Date());
 
     return (
@@ -223,6 +236,32 @@ export function HomePage() {
                         </ul>
                     )}
                 </Card>
+            )}
+
+            {sections.length > 0 && (
+                <nav aria-label={t('admin.home.all_pages')} className="mt-6">
+                    <h2 className="mb-3 text-[15px] font-semibold">{t('admin.home.all_pages')}</h2>
+                    <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                        {sections.map((section) => (
+                            <section key={section.key ?? 'dashboards'} className="card min-w-0 overflow-hidden">
+                                <h3 className="flex items-center gap-2 border-b border-line px-4 py-3 text-sm font-semibold">
+                                    <NavIcon name={section.key ? GROUP_ICONS[section.key] : 'o-home'} className="size-4 shrink-0 text-muted" />
+                                    {section.label ?? t('admin.home.dashboards')}
+                                </h3>
+                                <ul className="divide-y divide-line px-2 py-1">
+                                    {section.items.map((item) => (
+                                        <li key={item.key}>
+                                            <Link to={item.path} className="flex min-h-11 items-center justify-between gap-3 rounded-md px-3 py-2 text-sm transition-colors hover:bg-hover">
+                                                <span className="truncate">{item.label}</span>
+                                                <ChevronRight className="size-4 shrink-0 text-faint rtl:-scale-x-100" />
+                                            </Link>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </section>
+                        ))}
+                    </div>
+                </nav>
             )}
 
             {paying && (

@@ -153,11 +153,11 @@ class GoldenReport extends Report
         }
 
         return [
-            ['label' => __('filament/reports/golden.summary.period_profit'), 'value' => $summary['period_profit'], 'color' => 'success', 'currency' => Currency::IraqiDinar],
-            ['label' => __('filament/reports/golden.summary.items_profit'), 'value' => $summary['items_profit'], 'color' => 'success', 'currency' => Currency::IraqiDinar],
+            ['label' => __('filament/reports/golden.summary.period_profit'), 'value' => $summary['period_profit'], 'color' => 'success', 'currency' => Currency::UsDollar],
+            ['label' => __('filament/reports/golden.summary.items_profit'), 'value' => $summary['items_profit'], 'color' => 'success', 'currency' => Currency::UsDollar],
             ['label' => __('filament/reports/golden.summary.profit_share'), 'value' => $summary['profit_share'], 'color' => 'warning'],
-            ['label' => __('filament/reports/golden.summary.period_sales'), 'value' => $summary['period_sales'], 'color' => 'info', 'currency' => Currency::IraqiDinar],
-            ['label' => __('filament/reports/golden.summary.items_sales'), 'value' => $summary['items_sales'], 'color' => 'info', 'currency' => Currency::IraqiDinar],
+            ['label' => __('filament/reports/golden.summary.period_sales'), 'value' => $summary['period_sales'], 'color' => 'info', 'currency' => Currency::UsDollar],
+            ['label' => __('filament/reports/golden.summary.items_sales'), 'value' => $summary['items_sales'], 'color' => 'info', 'currency' => Currency::UsDollar],
         ];
     }
 

@@ -6,12 +6,12 @@ import { api } from '../../lib/api';
 import { cn, date, dateTime, number } from '../../lib/format';
 import { useForm, useSave } from '../../lib/form';
 import { useT } from '../../lib/i18n';
-import { Badge, Button, Card, CardBody, CardHeader, DescriptionList, Field, Input, Menu, Modal, MoneyInput, PageSpinner, toneOf } from '../../components/ui';
+import { Badge, Button, Card, CardBody, CardHeader, DateInput, DescriptionList, Field, Menu, Modal, MoneyInput, PageSpinner, toneOf } from '../../components/ui';
 import { DataTable } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { useRecordActions, type Abilities } from '../../components/RecordActions';
 import { QueryError } from '../../pages/NotFound';
-import { dinars, dollars, EnumBadge, FileField, RouteButton, SplitBadge, yuan, type EnumValue, type PurchaseInvoiceRow } from './shared';
+import { dinars, dollars, EnumBadge, SHOW_DINARS, FileField, RouteButton, SplitBadge, yuan, type EnumValue, type PurchaseInvoiceRow } from './shared';
 import { useInvoiceActions } from './invoiceActions';
 import { AuditsSection } from '../system/AuditsPanel';
 
@@ -34,6 +34,7 @@ export interface PurchaseLine {
     price_usd: number | null;
     transport_cost_usd: number | null;
     transport_cost_per_piece_usd: number | null;
+    final_unit_cost_usd: number | null;
     unit_cost_iqd: number | null;
     price_iqd: number | null;
     transport_cost_iqd: number | null;
@@ -83,6 +84,7 @@ export interface PageAbilities {
 /** Which choices of the invoice form the user may add from inside it. */
 export interface InlineCreateAbilities {
     colors: boolean;
+    color_sets: boolean;
     invoice_categories: boolean;
     lens_powers: boolean;
 }
@@ -181,7 +183,7 @@ function FinalCostModal({ line, invoice, onClose }: { line: PurchaseLine; invoic
             steps: [
                 { label: label('dozen_in_yuan'), math: `${y(line.unit_cost)} × ${DOZEN}`, value: y(perDozen(line.unit_cost)) },
                 { label: label('in_dollars'), math: `${y(perDozen(line.unit_cost))} ÷ ${number(rate, 4)}`, value: d(goodsDollars) },
-                { label: label('in_dinars'), math: `${d(goodsDollars)} × ${number(perDollar)}`, value: dinars(perDozen(line.unit_cost_iqd)) },
+                ...(SHOW_DINARS ? [{ label: label('in_dinars'), math: `${d(goodsDollars)} × ${number(perDollar)}`, value: dinars(perDozen(line.unit_cost_iqd)) }] : []),
             ],
         },
         ...(hasTransport
@@ -197,7 +199,7 @@ function FinalCostModal({ line, invoice, onClose }: { line: PurchaseLine; invoic
                           },
                           { label: label('line_transport'), math: `${number(line.cbm, 4)} CBM × ${d(invoice.cbm_price)}`, value: d(line.transport_cost_usd) },
                           { label: label('dozen_transport'), math: `${d(line.transport_cost_usd)} ÷ ${label('pieces', { value: number(line.quantity) })} × ${DOZEN}`, value: d(transportDollars) },
-                          { label: label('in_dinars'), math: `${d(transportDollars)} × ${number(perDollar)}`, value: dinars(perDozen(line.transport_cost_per_piece_iqd)) },
+                          ...(SHOW_DINARS ? [{ label: label('in_dinars'), math: `${d(transportDollars)} × ${number(perDollar)}`, value: dinars(perDozen(line.transport_cost_per_piece_iqd)) }] : []),
                       ],
                   },
               ]
@@ -217,13 +219,15 @@ function FinalCostModal({ line, invoice, onClose }: { line: PurchaseLine; invoic
                             </p>
                             <p className="text-xs text-muted">{invoice.exchange_rate_source?.label}</p>
                         </div>
-                        <div className="rounded-lg border border-line p-3">
-                            <p className="text-xs text-muted">{t('filament/resources/invoice.fields.dinar_rate')}</p>
-                            <p className="mt-1 font-semibold">
-                                <Ltr>1 $ = {dinars(perDollar)}</Ltr>
-                            </p>
-                            <p className="text-xs text-muted">{label('dinar_rate', { value: number(invoice.dinar_rate) })}</p>
-                        </div>
+                        {SHOW_DINARS && (
+                            <div className="rounded-lg border border-line p-3">
+                                <p className="text-xs text-muted">{t('filament/resources/invoice.fields.dinar_rate')}</p>
+                                <p className="mt-1 font-semibold">
+                                    <Ltr>1 $ = {dinars(perDollar)}</Ltr>
+                                </p>
+                                <p className="text-xs text-muted">{label('dinar_rate', { value: number(invoice.dinar_rate) })}</p>
+                            </div>
+                        )}
                         {hasTransport && (
                             <div className="rounded-lg border border-line p-3">
                                 <p className="text-xs text-muted">{t('filament/resources/invoice.fields.cbm_price')}</p>
@@ -260,7 +264,7 @@ function FinalCostModal({ line, invoice, onClose }: { line: PurchaseLine; invoic
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-success-soft p-3.5">
                     <span className="text-sm font-medium">{t('filament/resources/purchase_invoice.fields.final_dozen_cost')}</span>
                     <span className="text-lg font-semibold text-success">
-                        <Ltr>{dinars(perDozen(line.final_unit_cost_iqd))}</Ltr>
+                        <Ltr>{dollars(perDozen(line.final_unit_cost_usd))}</Ltr>
                     </span>
                 </div>
             </div>
@@ -353,10 +357,10 @@ function LinesTable({ invoice, canViewItems }: { invoice: PurchaseInvoice; canVi
                                     {line.transport_cost_per_piece_usd !== null && below('per_dozen', { value: number(perDozen(line.transport_cost_per_piece_usd), 3) })}
                                 </td>
                                 <td className="px-3 py-3 whitespace-nowrap">
-                                    <span className="font-semibold text-success tabular-nums">{dinars(perDozen(line.final_unit_cost_iqd))}</span>
-                                    {line.final_unit_cost_iqd !== null && (
+                                    <span className="font-semibold text-success tabular-nums">{dollars(perDozen(line.final_unit_cost_usd))}</span>
+                                    {line.final_unit_cost_usd !== null && (
                                         <>
-                                            {below('final_parts', { cost: number(perDozen(line.unit_cost_iqd), 0), transport: number(perDozen(line.transport_cost_per_piece_iqd), 0) })}
+                                            {below('final_parts', { cost: number(perDozen(line.unit_cost_usd)), transport: number(perDozen(line.transport_cost_per_piece_usd)) })}
                                             <button type="button" onClick={() => setCostOf(line)} className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline">
                                                 <Calculator className="size-3.5" />
                                                 {t('filament/resources/purchase_invoice.actions.show_final_cost')}
@@ -400,7 +404,10 @@ function PayoffForm({ invoiceId, payoff, remaining, onClose }: { invoiceId: numb
         },
         { invalidate: ['list', 'record', 'metric'], success: t('admin.actions.saved'), onSuccess: onClose, onError: form.fail },
     );
-    const max = Math.round((remaining + (payoff?.amount ?? 0)) * 100) / 100;
+    // A payoff comes out of the yuan box, so it is never more than the box holds (a payoff being edited already holds its own yuan).
+    const { data: box } = useQuery({ queryKey: ['purchases', 'yuan-box', invoiceId], queryFn: () => api.get<{ yuan_box: number }>(`/purchase-invoices/${invoiceId}/payoffs`, { per_page: 1 }), gcTime: 0 });
+    const inTheBox = box === undefined ? null : Math.round((box.yuan_box + (payoff?.amount ?? 0)) * 100) / 100;
+    const max = Math.min(Math.round((remaining + (payoff?.amount ?? 0)) * 100) / 100, inTheBox ?? Infinity);
 
     return (
         <Modal
@@ -417,11 +424,21 @@ function PayoffForm({ invoiceId, payoff, remaining, onClose }: { invoiceId: numb
             }
         >
             <div className="grid gap-4 sm:grid-cols-2">
-                <Field label={t('filament/resources/payoff.fields.amount')} error={form.errors.amount} hint={`≤ ${yuan(max)}`} required>
+                <Field
+                    label={t('filament/resources/payoff.fields.amount')}
+                    error={form.errors.amount}
+                    hint={
+                        <span className="flex flex-wrap gap-x-3">
+                            <span>≤ {yuan(max)}</span>
+                            {inTheBox !== null && <span className={inTheBox <= 0 ? 'text-danger' : 'text-info'}>{t('metrics.yuan_box.available', { amount: yuan(inTheBox) })}</span>}
+                        </span>
+                    }
+                    required
+                >
                     {(id) => <MoneyInput id={id} value={form.values.amount} onChange={(value) => form.set('amount', value)} invalid={Boolean(form.errors.amount)} />}
                 </Field>
                 <Field label={t('filament/resources/payoff.fields.date')} error={form.errors.date} required>
-                    {(id) => <Input id={id} type="date" dir="ltr" value={form.values.date} onChange={(event) => form.set('date', event.target.value)} invalid={Boolean(form.errors.date)} />}
+                    {(id) => <DateInput id={id} value={form.values.date} onChange={(picked) => form.set('date', picked)} invalid={Boolean(form.errors.date)} />}
                 </Field>
                 <Field label={t('filament/resources/payoff.fields.image')} error={form.errors.image} className="sm:col-span-2">
                     {() => <FileField endpoint="/purchase-invoices/uploads" extra={{ kind: 'payoff' }} accept="image/jpeg,image/png,image/webp" images files={form.values.image} onChange={(files) => form.set('image', files)} />}
@@ -617,12 +634,12 @@ export function PurchaseInvoicePage() {
                                 }
                             />
                             <BigFigure
-                                label={t('filament/resources/purchase_invoice.fields.total_iqd')}
-                                value={dinars(invoice.total_iqd)}
+                                label={t('filament/resources/purchase_invoice.fields.total_usd')}
+                                value={dollars(invoice.amount_usd === null ? null : invoice.amount_usd + (invoice.transport_cost_usd ?? 0))}
                                 tone="success"
                                 below={
-                                    invoice.amount_iqd !== null &&
-                                    t('filament/resources/purchase_invoice.costs_below.dinars', { amount: number(invoice.amount_iqd, 0), transport: number(invoice.transport_cost_iqd, 0) })
+                                    invoice.amount_usd !== null &&
+                                    t('filament/resources/purchase_invoice.costs_below.dinars', { amount: number(invoice.amount_usd), transport: number(invoice.transport_cost_usd ?? 0) })
                                 }
                             />
                         </CardBody>

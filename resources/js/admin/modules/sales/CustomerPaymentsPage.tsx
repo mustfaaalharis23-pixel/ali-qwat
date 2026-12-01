@@ -5,7 +5,7 @@ import { AlertTriangle, Banknote, BellRing, CalendarCheck, Clock, Eye, FileText,
 import { api } from '../../lib/api';
 import { cn, date, money, number } from '../../lib/format';
 import { useT } from '../../lib/i18n';
-import { Badge, Button, Card, DescriptionList, Empty, Field, Input, Modal, Skeleton, Tabs } from '../../components/ui';
+import { Badge, Button, Card, DateInput, DescriptionList, Empty, Field, Modal, Skeleton, Tabs } from '../../components/ui';
 import { DataTable } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { SearchSelect } from '../../components/SearchSelect';
@@ -115,8 +115,8 @@ function PaymentsTab() {
                         <div className="w-52">
                             <SearchSelect endpoint="/options/customers" value={customerId ? Number(customerId) : null} onChange={(value) => setCustomerId(value)} placeholder={field('customer_id')} />
                         </div>
-                        <Input type="date" className="h-9 w-auto" value={from} onChange={(event) => setFrom(event.target.value)} aria-label={t('filament/resources/customer_payment.filters.from')} title={t('filament/resources/customer_payment.filters.from')} />
-                        <Input type="date" className="h-9 w-auto" value={until} onChange={(event) => setUntil(event.target.value)} aria-label={t('filament/resources/customer_payment.filters.until')} title={t('filament/resources/customer_payment.filters.until')} />
+                        <DateInput className="h-9 w-auto" value={from} onChange={(picked) => setFrom(picked)} aria-label={t('filament/resources/customer_payment.filters.from')} title={t('filament/resources/customer_payment.filters.from')} />
+                        <DateInput className="h-9 w-auto" value={until} onChange={(picked) => setUntil(picked)} aria-label={t('filament/resources/customer_payment.filters.until')} title={t('filament/resources/customer_payment.filters.until')} />
                     </div>
                 }
                 columns={[
@@ -320,8 +320,8 @@ function StatementTab() {
                 <Field label={t(`${key}fields.customer`)}>
                     {(id) => <SearchSelect id={id} endpoint="/options/customers" value={customer ? Number(customer) : null} initialLabel={data?.customer?.name} onChange={(value) => setCustomer(value)} placeholder={t(`${key}fields.customer_placeholder`)} />}
                 </Field>
-                <Field label={t(`${key}fields.from`)}>{(id) => <Input id={id} type="date" value={from} onChange={(event) => setFrom(event.target.value)} />}</Field>
-                <Field label={t(`${key}fields.until`)}>{(id) => <Input id={id} type="date" value={until} onChange={(event) => setUntil(event.target.value)} />}</Field>
+                <Field label={t(`${key}fields.from`)}>{(id) => <DateInput id={id} value={from} onChange={(picked) => setFrom(picked)} />}</Field>
+                <Field label={t(`${key}fields.until`)}>{(id) => <DateInput id={id} value={until} onChange={(picked) => setUntil(picked)} />}</Field>
             </Card>
 
             {!customer && <Card><Empty icon={<UserCircle className="size-5" />} title={t(`${key}choose_customer`)} /></Card>}

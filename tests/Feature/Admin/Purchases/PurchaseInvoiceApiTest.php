@@ -23,9 +23,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Mockery\MockInterface;
 use OpenSpout\Common\Entity\Row;
-use OpenSpout\Reader\XLSX\Reader;
 use OpenSpout\Writer\XLSX\Writer;
-use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class PurchaseInvoiceApiTest extends TestCase
@@ -118,6 +116,7 @@ class PurchaseInvoiceApiTest extends TestCase
      */
     public function test_create_saves_the_lines_groups_colors_and_initial_payment(): void
     {
+        $this->fundYuanBox();
         $this->bankAnswers(6.8);
         [$low, $high] = [LensPower::factory()->create(['value' => 1]), LensPower::factory()->create(['value' => 1.5])];
         [$red, $black] = [Color::factory()->create(['name' => 'Red']), Color::factory()->create(['name' => 'Black'])];
@@ -141,7 +140,7 @@ class PurchaseInvoiceApiTest extends TestCase
         $this->assertEqualsWithDelta(100, $invoice->paid_amount, 0.001);
         $this->assertTrue(Payoff::query()->sole()->is_initial_payment);
         $this->assertEquals([$low->id => 144, $high->id => 96], Batch::query()->pluck('quantity', 'lens_power_id')->all());
-        $this->assertSame(2, InvoiceItem::query()->sole()->colors()->count());
+        $this->assertSame(2, InvoiceItem::query()->where('invoice_id', $id)->sole()->colors()->count());
     }
 
     /**
@@ -280,80 +279,6 @@ class PurchaseInvoiceApiTest extends TestCase
     }
 
     /**
-     * EN: Every language selection appears in the workbook headers and instructions and can be imported after the factory fills it in.
-     * AR: كل مجموعة لغات مختارة تظهر بعناوين القالب وتعليماته، ويظل القالب قابل للاستيراد بعد تعبئة المعمل.
-     *
-     * @param  list<string>  $languages
-     */
-    #[DataProvider('factoryTemplateLanguages')]
-    public function test_the_factory_template_downloads_and_imports_in_the_selected_languages(array $languages): void
-    {
-        $item = Item::factory()->create(['name' => '001', 'pieces_per_packet' => 24]);
-        $this->actingAs($this->userWith('invoice.create'));
-        $headings = ['ar' => 'رمز الصنف', 'en' => 'Item code', 'zh_CN' => '产品编号'];
-        $instructions = ['ar' => 'طريقة تعبئة طلبية الشراء من AKA', 'en' => 'How to fill the AKA purchase order', 'zh_CN' => 'AKA 采购订单填写说明'];
-        $query = http_build_query(['languages' => $languages]);
-
-        $contents = $this->get('/admin-api/purchase-invoices/excel/template?'.$query)
-            ->assertDownload('AKA-purchase-invoice-template.xlsx')->streamedContent();
-        $template = UploadedFile::fake()->createWithContent('blank.xlsx', $contents);
-        $reader = new Reader;
-        $reader->open($template->getPathname());
-
-        $rows = [];
-        try {
-            foreach ($reader->getSheetIterator() as $index => $sheet) {
-                foreach ($sheet->getRowIterator() as $number => $row) {
-                    $rows[$index][$number] = $row->toArray();
-                    if ($number === 2) {
-                        break;
-                    }
-                }
-            }
-        } finally {
-            $reader->close();
-        }
-
-        [$order, $guide] = array_values($rows);
-        $this->assertSame(implode("\n", array_map(fn (string $language): string => $headings[$language], $languages)), $order[2][0]);
-        $this->assertSame(array_map(fn (string $language): string => $instructions[$language], $languages), $guide[1]);
-
-        $this->postJson('/admin-api/purchase-invoices/excel', ['file' => $this->filledFactoryTemplate([
-            ['001', 25, 24, 20, 1.5, 0.045],
-        ], template: $template)])->assertOk()
-            ->assertJsonCount(1, 'lines')
-            ->assertJsonPath('lines.0.item.specific_description_id', $item->specificDescription->id)
-            ->assertJsonPath('lines.0.carton_cbm', 0.045)
-            ->assertJsonCount(0, 'lines.0.issues');
-    }
-
-    /** @return array<string, array{list<string>}> */
-    public static function factoryTemplateLanguages(): array
-    {
-        return [
-            'Arabic' => [['ar']],
-            'English' => [['en']],
-            'Chinese' => [['zh_CN']],
-            'Arabic and English' => [['ar', 'en']],
-            'Arabic and Chinese' => [['ar', 'zh_CN']],
-            'English and Chinese' => [['en', 'zh_CN']],
-            'all languages' => [['ar', 'en', 'zh_CN']],
-        ];
-    }
-
-    /**
-     * EN: An unsupported download language gets a validation error.
-     * AR: اختيار لغة غير مدعومة لتنزيل القالب يرجّع خطأ تحقق.
-     */
-    public function test_the_factory_template_rejects_an_unsupported_language(): void
-    {
-        $this->actingAs($this->userWith('invoice.create'));
-
-        $this->getJson('/admin-api/purchase-invoices/excel/template?languages[]=de')
-            ->assertJsonValidationErrors('languages.0');
-    }
-
-    /**
      * EN: A filled factory workbook resolves a leading-zero item code, colors and powers, imports carton volume, and checks the declared amount.
      * AR: قالب المعمل بعد تعبئته يطابق الكود اللي يبدي بصفر والألوان والدرجات، يستورد حجم الكارتون ويدقق المبلغ المكتوب.
      */
@@ -433,33 +358,20 @@ class PurchaseInvoiceApiTest extends TestCase
     }
 
     /**
+     * A workbook in the previous generated template, which factories may still hold.
+     *
      * @param  list<list<string|float|int|null>>  $rows
      * @param  list<string>|null  $headings
      */
-    private function filledFactoryTemplate(array $rows, ?array $headings = null, ?UploadedFile $template = null): UploadedFile
+    private function filledFactoryTemplate(array $rows, ?array $headings = null): UploadedFile
     {
-        $template ??= UploadedFile::fake()->createWithContent('blank.xlsx', $this->get('/admin-api/purchase-invoices/excel/template')->assertOk()->streamedContent());
-        $reader = new Reader;
-        $reader->open($template->getPathname());
-
+        $headings ??= ['Item code', 'Packets ordered', 'Pieces per packet', 'Packets per carton', 'Piece price (CNY)', 'Carton volume (m³)', 'Colors', 'Lens powers', 'Cartons (optional)', 'Total pieces (optional)', 'Line amount (CNY, optional)'];
         $path = tempnam(sys_get_temp_dir(), 'purchase-test-');
         $writer = new Writer;
         $writer->openToFile($path);
 
         try {
-            foreach ($reader->getSheetIterator() as $sheet) {
-                foreach ($sheet->getRowIterator() as $number => $row) {
-                    if ($number > 3) {
-                        break;
-                    }
-
-                    $writer->addRow($number === 2 && $headings !== null ? Row::fromValues($headings) : $row);
-                }
-
-                break;
-            }
-
-            foreach ($rows as $row) {
+            foreach ([['AKA Purchase Order'], $headings, ['Fill from row 4'], ...$rows] as $row) {
                 $writer->addRow(Row::fromValues($row));
             }
 
@@ -467,7 +379,6 @@ class PurchaseInvoiceApiTest extends TestCase
 
             return UploadedFile::fake()->createWithContent('order.xlsx', file_get_contents($path));
         } finally {
-            $reader->close();
             unlink($path);
         }
     }

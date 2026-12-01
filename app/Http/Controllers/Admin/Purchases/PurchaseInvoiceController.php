@@ -12,10 +12,12 @@ use App\Invoices\ConfirmPurchaseInvoice;
 use App\Invoices\PurchaseExcelTemplate;
 use App\Invoices\ReadPurchaseExcel;
 use App\Invoices\RevertInvoiceConfirmation;
+use App\Invoices\YuanBox;
 use App\Metrics\Cards\PurchaseInvoices\ImporterConfirmedPurchaseInvoicesMetric;
 use App\Metrics\Cards\PurchaseInvoices\PendingPurchaseInvoicesMetric;
 use App\Metrics\Cards\ValueMetric;
 use App\Models\Color;
+use App\Models\ColorSet;
 use App\Models\Container;
 use App\Models\Invoice;
 use App\Models\InvoiceCategory;
@@ -30,7 +32,6 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -110,6 +111,7 @@ class PurchaseInvoiceController extends Controller
             'can_change_exchange_rate' => Gate::allows('editExchangeRate', Invoice::class) || $bank['rate'] === null,
             'min_dinar_rate' => PurchaseInvoiceRequest::MIN_DINAR_RATE,
             'max_dinar_rate' => PurchaseInvoiceRequest::MAX_DINAR_RATE,
+            'yuan_box' => (new YuanBox)->yuan(),
             'can_view_cost_price' => Gate::allows('viewCostPrice', Item::class),
             'can_create_options' => $this->inlineCreateAbilities(),
         ]);
@@ -371,17 +373,13 @@ class PurchaseInvoiceController extends Controller
         return $this->storeUpload($request, 'payoffs', ['jpg', 'jpeg', 'png', 'webp'], 2048, __('filament/resources/payoff.fields.image'));
     }
 
-    public function excelTemplate(Request $request, PurchaseExcelTemplate $template): StreamedResponse
+    public function excelTemplate(): StreamedResponse
     {
         Gate::authorize('create', Invoice::class);
 
-        $supported = array_keys(config('app.locales'));
-        $languages = $request->validate([
-            'languages' => ['sometimes', 'required', 'array', 'list', 'max:'.count($supported)],
-            'languages.*' => ['required', 'string', 'distinct', Rule::in($supported)],
-        ])['languages'] ?? PurchaseExcelTemplate::DEFAULT_LANGUAGES;
-
-        return response()->streamDownload(fn () => $template->write('php://output', $languages), PurchaseExcelTemplate::FILENAME, [
+        return response()->streamDownload(function (): void {
+            readfile(PurchaseExcelTemplate::path());
+        }, PurchaseExcelTemplate::FILENAME, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         ]);
     }
@@ -447,15 +445,16 @@ class PurchaseInvoiceController extends Controller
     }
 
     /**
-     * Which choices of the form the user may add from inside it (the panel's create option actions): a color, an invoice
-     * category, and a lens power. Their own endpoints still check the same abilities.
+     * Which choices of the form the user may add from inside it (the panel's create option actions): a color, a ready color
+     * set (saved from a line's colors), an invoice category, and a lens power. Their own endpoints still check the same abilities.
      *
-     * @return array{colors: bool, invoice_categories: bool, lens_powers: bool}
+     * @return array{colors: bool, color_sets: bool, invoice_categories: bool, lens_powers: bool}
      */
     private function inlineCreateAbilities(): array
     {
         return [
             'colors' => Gate::allows('create', Color::class),
+            'color_sets' => Gate::allows('create', ColorSet::class),
             'invoice_categories' => Gate::allows('create', InvoiceCategory::class),
             'lens_powers' => Gate::allows('create', LensPower::class),
         ];

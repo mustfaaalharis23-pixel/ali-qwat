@@ -126,11 +126,11 @@ return [
         'totals_info' => [
             'debt' => [
                 'explanation' => 'What this customer still owes right now: for each of the customer\'s postpaid orders, its total amount minus what has been paid on it, all added together. Cash orders are paid when they are sold, so they have no debt. Deleted orders are not counted.',
-                'example' => 'The customer has two postpaid orders: 500,000 IQD with 300,000 IQD paid, and 200,000 IQD with nothing paid. Debt = 200,000 + 200,000 = 400,000 IQD.',
+                'example' => 'The customer has two postpaid orders: 500 $ with 300 $ paid, and 200 $ with nothing paid. Debt = 200 + 200 = 400 $.',
             ],
             'total_paid' => [
                 'explanation' => 'Everything this customer has paid so far: the sum of the amounts of the customer\'s payments. Deleted payments are not counted.',
-                'example' => 'The customer paid 300,000 IQD, then 150,000 IQD. Total paid = 450,000 IQD.',
+                'example' => 'The customer paid 300 $, then 150 $. Total paid = 450 $.',
             ],
             'last_payment' => [
                 'explanation' => 'How many days have passed since this customer\'s last payment, with the date of that payment beside them. It helps to spot customers who stopped paying. Deleted payments are not counted, and a customer without payments shows a dash.',
@@ -138,7 +138,7 @@ return [
             ],
             'total_sales' => [
                 'explanation' => 'The full value of everything sold to this customer: the sum of the total amounts of all of the customer\'s orders, cash or postpaid. Deleted orders are not counted.',
-                'example' => 'The customer has two orders: 250,000 IQD and 150,000 IQD. Total sales = 400,000 IQD.',
+                'example' => 'The customer has two orders: 250 $ and 150 $. Total sales = 400 $.',
             ],
             'orders_count' => [
                 'explanation' => 'How many orders this customer has made, cash or postpaid. Deleted orders are not counted.',
@@ -146,7 +146,7 @@ return [
             ],
             'average_order' => [
                 'explanation' => 'How much this customer spends in one order on average: total sales divided by the number of orders. Deleted orders are not counted.',
-                'example' => 'The customer has three orders: 100,000, 200,000, and 300,000 IQD. Average order = 600,000 ÷ 3 = 200,000 IQD.',
+                'example' => 'The customer has three orders: 100,000, 200,000, and 300 $. Average order = 600 ÷ 3 = 200 $.',
             ],
             'items_count' => [
                 'explanation' => 'How many different items this customer has bought. An item bought in more than one order is counted once. Items of deleted orders are not counted.',

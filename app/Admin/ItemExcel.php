@@ -32,7 +32,6 @@ class ItemExcel
         (new ExcelTemplate)->write(
             $path,
             array_map(fn (string $language): array => __('item_excel', [], $language), $languages),
-            $languages[0] === 'ar',
             [40, 34, 38, 38, 40, 54, 40],
             [0, 2, 3, 5],
             self::FILL_ROW_HEIGHT,
@@ -170,7 +169,7 @@ class ItemExcel
                 foreach ($sheet->getRowIterator() as $number => $row) {
                     if ($number === 1) {
                         $title = $row->toArray();
-                        if (in_array(PurchaseExcelTemplate::MARKER, $title, true) || ExcelTemplate::hasLocalizedTitle($title, 'purchase_excel')) {
+                        if (PurchaseExcelTemplate::isOfficial($title) || in_array(PurchaseExcelTemplate::MARKER, $title, true) || ExcelTemplate::hasLocalizedTitle($title, 'purchase_excel')) {
                             throw ValidationException::withMessages(['file' => __('item_excel.purchase_template')]);
                         }
                     }

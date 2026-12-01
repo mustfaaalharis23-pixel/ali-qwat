@@ -8,7 +8,7 @@ use App\Metrics\Currency;
 use App\Metrics\MetricRange;
 
 /**
- * The general expenses in Iraqi dinar, without the purchase invoices, with every range to choose from. It opens on this month.
+ * The general expenses in US dollars, without the purchase invoices, with every range to choose from. It opens on this month.
  */
 class GeneralExpensesMetric extends ValueMetric
 {
@@ -44,6 +44,6 @@ class GeneralExpensesMetric extends ValueMetric
 
     protected function currency(): ?Currency
     {
-        return Currency::IraqiDinar;
+        return Currency::UsDollar;
     }
 }

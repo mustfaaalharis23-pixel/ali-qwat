@@ -25,6 +25,8 @@ return [
     ],
     'excel' => [
         'upload' => 'رفع من Excel',
+        'drop_here' => 'افلت ملف Excel هنا',
+        'drop_only_xlsx' => 'اسحب ملف Excel واحد بصيغة XLSX.',
         'download_template' => 'تنزيل قالب المعمل',
         'template_languages' => 'اختار لغة وحدة أو أكثر لعناوين الأعمدة وتعليمات التعبئة.',
         'download_xlsx' => 'تنزيل Excel',

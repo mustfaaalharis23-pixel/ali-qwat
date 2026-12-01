@@ -15,7 +15,7 @@
 --}}
 @php
     $isRtl = app()->getLocale() === 'ar';
-    $discount = (float) $order->amount - (float) $order->total_amount;
+    $discount = (float) ($order->discount_dinars ?? 0);
     $customer = $order->customer;
     $hasCustomer = filled($customer?->name) || filled($customer?->phone) || filled($customer?->email);
     $count = fn (float $value): string => \Illuminate\Support\Number::format($value, maxPrecision: 2);
@@ -38,7 +38,7 @@
                 ->values(),
             'pieces' => (float) $lines->sum('pieces'),
             'dozens' => (float) $lines->sum('quantity'),
-            'total' => (float) $lines->sum('total_price'),
+            'total' => (float) $lines->sum('total_dinars'),
         ]);
     $hasAnyPowers = $order->items->contains(fn ($line): bool => $line->lens_power_id !== null);
 @endphp
@@ -881,7 +881,7 @@
                             <span class="sets"><bdi>{{ $line->package->describe($row['pieces'], $line->package_size) }}</bdi></span>
                         @endif
                     </td>
-                    <td class="money">{{ $money((float) $line->price) }}</td>
+                    <td class="money">{{ $money($dozenPrice($line)) }}</td>
                     <td class="money amount">{{ $money($row['total']) }}</td>
                 </tr>
             @endforeach
@@ -897,7 +897,7 @@
         <div class="totals">
             <div class="total">
                 <span class="total-label">{{ __('invoices.print.subtotal') }}</span>
-                <span class="total-amount money"><span class="currency">{{ $currency }}</span>{{ $money((float) $order->amount) }}</span>
+                <span class="total-amount money"><span class="currency">{{ $currency }}</span>{{ $money((float) $order->items->sum('total_dinars')) }}</span>
             </div>
             @if ($discount != 0)
                 <div class="total">
@@ -907,7 +907,7 @@
             @endif
             <div class="total net">
                 <span class="total-label">{{ __('invoices.print.net_total') }}</span>
-                <span class="total-amount money"><span class="currency">{{ $currency }}</span>{{ $money((float) $order->total_amount) }}</span>
+                <span class="total-amount money"><span class="currency">{{ $currency }}</span>{{ $money((float) $order->total_dinars) }}</span>
             </div>
         </div>
     </section>
@@ -917,7 +917,7 @@
             @if ($order->down_payment !== null)
                 <div class="down-payment">
                     <span class="down-payment-label">{{ __('invoices.print.down_payment') }}</span>
-                    <span class="down-payment-amount money"><span class="currency">{{ $currency }}</span>{{ $money((float) $order->down_payment) }}</span>
+                    <span class="down-payment-amount money"><span class="currency">{{ $currency }}</span>{{ $money($inDinars((float) $order->down_payment)) }}</span>
                     <p class="down-payment-note">{{ __('invoices.print.down_payment_note') }}</p>
                 </div>
             @endif

@@ -26,6 +26,7 @@ class CreatePurchaseInvoiceInitialPaymentTest extends TestCase
      */
     public function test_initial_payment_on_a_new_invoice_is_saved_as_a_marked_payoff(): void
     {
+        $this->fundYuanBox();
         Storage::fake('public');
         // The new invoice asks the banks for the exchange rate when it opens; the test never goes out to them.
         $this->mock(FetchDollarRate::class, fn (MockInterface $mock) => $mock->shouldReceive('handle')->andReturn(6.7));

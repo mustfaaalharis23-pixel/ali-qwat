@@ -77,19 +77,19 @@ class SalesReport extends Report
                 'label' => __('filament/reports/sales.totals.cash'),
                 'value' => $rows->sum('cash'),
                 'color' => OrderPaymentType::Cash->getColor(),
-                'currency' => Currency::IraqiDinar,
+                'currency' => Currency::UsDollar,
             ],
             [
                 'label' => __('filament/reports/sales.totals.postpaid'),
                 'value' => $rows->sum('postpaid'),
                 'color' => OrderPaymentType::Postpaid->getColor(),
-                'currency' => Currency::IraqiDinar,
+                'currency' => Currency::UsDollar,
             ],
             [
                 'label' => __('filament/reports/sales.totals.total'),
                 'value' => $rows->sum('total'),
                 'color' => 'primary',
-                'currency' => Currency::IraqiDinar,
+                'currency' => Currency::UsDollar,
             ],
         ];
     }

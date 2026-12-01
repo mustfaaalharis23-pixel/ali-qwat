@@ -72,7 +72,7 @@ class ItemSalesReport extends Report
                 'label' => __('filament/reports/item_sales.totals.amount'),
                 'value' => (float) collect($rows)->sum('amount'),
                 'color' => 'primary',
-                'currency' => Currency::IraqiDinar,
+                'currency' => Currency::UsDollar,
             ],
         ];
     }

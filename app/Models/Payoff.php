@@ -2,11 +2,15 @@
 
 namespace App\Models;
 
+use App\Invoices\YuanBox;
+use App\Metrics\Period;
 use Database\Factories\PayoffFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 #[Fillable(['invoice_id', 'amount', 'date', 'image', 'is_initial_payment'])]
@@ -26,8 +30,14 @@ class Payoff extends BaseModel
     protected bool $movesToASplitInvoice = false;
 
     /**
+     * Set only while this payoff's cost is given to it: when part of a payoff moves to a split invoice, its cost moves with it.
+     */
+    protected bool $costIsGiven = false;
+
+    /**
      * Before every save, wherever it is saved from, the payoff must fit its invoice, and an initial payment is never changed.
      * An initial payment is never deleted on its own, only with its invoice.
+     * A payoff's yuan come out of the yuan box, and it keeps what they cost in dollars at the box's average (see YuanBox).
      * Saving, deleting, or restoring a payoff recalculates its invoice's paid amount and remaining.
      */
     protected static function booted(): void
@@ -35,6 +45,7 @@ class Payoff extends BaseModel
         static::saving(function (Payoff $payoff): void {
             $payoff->ensureInitialPaymentIsNotChanged();
             $payoff->ensureFitsItsInvoice();
+            $payoff->applyCost();
         });
 
         static::deleting(function (Payoff $payoff): void {
@@ -67,27 +78,36 @@ class Payoff extends BaseModel
     /**
      * Moves the given amount of this payoff between an invoice and a part split off it: to the part when the invoice is split,
      * or back to the original when the part is merged back. The same payment, with its date, image, and initial payment flag,
-     * is created on the other invoice for that amount, and this payoff keeps the rest.
+     * is created on the other invoice for that amount, and this payoff keeps the rest. Its cost moves with its yuan, by their share,
+     * so the yuan box does not move.
      * When the whole payoff moves, it is removed for good, so restoring its invoice never brings it back.
      * An initial payment is moved this way too, because it is still what was paid when the invoice was created.
      */
     public function moveToSplitInvoice(Invoice $invoice, float $amount): Payoff
     {
-        $moved = static::query()->create([
+        $movesWhole = (float) $this->amount - $amount < 0.0001;
+        $movedCost = $movesWhole ? (float) $this->cost_usd : round((float) $this->cost_usd * $amount / (float) $this->amount, 2);
+
+        $moved = new static([
             'invoice_id' => $invoice->id,
             'amount' => $amount,
             'date' => $this->date,
             'image' => $this->image,
             'is_initial_payment' => $this->is_initial_payment,
         ]);
+        $moved->cost_usd = $movedCost;
+        $moved->costIsGiven = true;
+        $moved->save();
+        $moved->costIsGiven = false;
 
         $this->movesToASplitInvoice = true;
 
         try {
-            if ((float) $this->amount - $amount < 0.0001) {
+            if ($movesWhole) {
                 $this->forceDelete();
             } else {
                 $this->amount = (float) $this->amount - $amount;
+                $this->cost_usd = round((float) $this->cost_usd - $movedCost, 2);
                 $this->save();
             }
         } finally {
@@ -95,6 +115,39 @@ class Payoff extends BaseModel
         }
 
         return $moved;
+    }
+
+    /**
+     * What was paid to the suppliers in dollars inside the period: each payoff, on its own date, at its invoice's own exchange rate.
+     * A payoff of an invoice without a rate cannot be turned into dollars, so it adds nothing.
+     */
+    public static function paidInDollars(Period $period): float
+    {
+        return (float) static::paidInDollarsQuery($period)->value('paid');
+    }
+
+    /**
+     * The query of paidInDollars(), giving its one sum as "paid", so another query can read it as a part of its own.
+     *
+     * @return Builder<self>
+     */
+    public static function paidInDollarsQuery(Period $period): Builder
+    {
+        return $period->applyTo(static::query(), 'payoffs.date')
+            ->join('invoices', 'invoices.id', '=', 'payoffs.invoice_id')
+            ->selectRaw('COALESCE(SUM(COALESCE(payoffs.amount / NULLIF(invoices.exchange_rate, 0), 0)), 0) as paid');
+    }
+
+    /**
+     * The exchange difference of the payoffs inside the period, each on its own date: the debt they paid, at their invoice's own
+     * rate, minus what their yuan cost. Above zero, the yuan were bought cheaper than the invoice's rate; below zero, dearer.
+     * This is the only definition of the exchange difference of the supplier payments.
+     */
+    public static function exchangeDifference(Period $period): float
+    {
+        return round((float) $period->applyTo(static::query(), 'payoffs.date')
+            ->join('invoices', 'invoices.id', '=', 'payoffs.invoice_id')
+            ->sum(DB::raw('COALESCE(payoffs.amount / NULLIF(invoices.exchange_rate, 0), 0) - payoffs.cost_usd')), 2);
     }
 
     /**
@@ -191,6 +244,25 @@ class Payoff extends BaseModel
     }
 
     /**
+     * A payoff keeps what its yuan cost in dollars (see YuanBox::costOf()): when it is created, when its amount changes, and when
+     * it is restored, since its yuan leave the box again. A payoff moving to a split invoice carries its cost with it instead.
+     */
+    protected function applyCost(): void
+    {
+        if ($this->costIsGiven || $this->movesToASplitInvoice) {
+            return;
+        }
+
+        $isRestored = $this->exists && $this->isDirty($this->getDeletedAtColumn()) && $this->{$this->getDeletedAtColumn()} === null;
+
+        if ($this->exists && ! $isRestored && ! $this->isDirty('amount')) {
+            return;
+        }
+
+        $this->cost_usd = (new YuanBox)->costOf($this, isAlreadyInTheBox: $this->exists && ! $isRestored);
+    }
+
+    /**
      * Recalculates the paid amount and remaining of this payoff's invoice.
      */
     protected function recalculateInvoice(): void
@@ -207,6 +279,7 @@ class Payoff extends BaseModel
     {
         return [
             'amount' => 'float',
+            'cost_usd' => 'float',
             'date' => 'date',
             'is_initial_payment' => 'boolean',
         ];

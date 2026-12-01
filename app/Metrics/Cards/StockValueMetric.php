@@ -9,7 +9,7 @@ use App\Metrics\MetricRange;
 use App\Models\Item;
 
 /**
- * What the stock is worth in Iraqi dinar right now. It says what the items cost us, so it shows only to a user
+ * What the stock is worth in US dollars right now. It says what the items cost us, so it shows only to a user
  * who has the item.view_cost_price permission. It has only one range, so no range list is shown.
  */
 class StockValueMetric extends ValueMetric
@@ -51,6 +51,6 @@ class StockValueMetric extends ValueMetric
 
     protected function currency(): ?Currency
     {
-        return Currency::IraqiDinar;
+        return Currency::UsDollar;
     }
 }

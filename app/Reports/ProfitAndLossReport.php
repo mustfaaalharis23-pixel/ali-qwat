@@ -200,19 +200,19 @@ class ProfitAndLossReport extends Report
                 'label' => __('filament/reports/profit_and_loss.totals.sales'),
                 'value' => $statement->salesAmount,
                 'color' => 'info',
-                'currency' => Currency::IraqiDinar,
+                'currency' => Currency::UsDollar,
             ],
             [
                 'label' => __('filament/reports/profit_and_loss.totals.purchases'),
                 'value' => $statement->purchasesAmount,
                 'color' => 'warning',
-                'currency' => Currency::IraqiDinar,
+                'currency' => Currency::UsDollar,
             ],
             [
                 'label' => __('filament/reports/profit_and_loss.totals.sales_profit'),
                 'value' => $statement->salesProfit,
                 'color' => $statement->salesProfit < 0 ? 'danger' : 'success',
-                'currency' => Currency::IraqiDinar,
+                'currency' => Currency::UsDollar,
             ],
             [
                 'label' => __('filament/reports/profit_and_loss.totals.sales_margin'),

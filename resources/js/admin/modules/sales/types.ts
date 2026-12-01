@@ -79,6 +79,7 @@ export interface ItemCard {
     name: string;
     image: string | null;
     price: string;
+    priceDinars: string;
     piecesPerPacket: number;
     isOutOfStock: boolean;
     powers: { id: number | null; value: string; dozens: string; isSelected: boolean }[];
@@ -103,6 +104,8 @@ export interface CartSummaryLine {
     breakdown: string;
     total: number;
     totalText: string;
+    totalDinars: number;
+    totalDinarsText: string;
     item_id: number;
     lens_power_id: number | null;
     colorIds: { color_id: number; pieces: number }[];
@@ -119,6 +122,13 @@ export interface CartSummary {
     discountPercent: number | null;
     total: number;
     totalText: string;
+    dinarRate: number;
+    subtotalDinars: number;
+    subtotalDinarsText: string;
+    discountDinars: number;
+    discountDinarsText: string;
+    totalDinars: number;
+    totalDinarsText: string;
 }
 
 export interface Customer {

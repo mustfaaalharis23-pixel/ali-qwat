@@ -17,6 +17,7 @@ return [
     'dozens' => ':count 打',
 
     'validation' => [
+        'dinar_rate_out_of_the_market' => '汇率为每 100 美元兑多少千第纳尔，范围 :min 到 :max。例如 170 表示 1 $ = 1,700 第纳尔。',
         'quantity_not_whole_packets' => '商品只能按整包销售：一包为 :size 副。',
         'quantity_must_be_whole_pieces' => '数量必须是整副：没有半副。',
         'item_has_no_packet' => ':item 没有设置每包副数，因此无法销售。',

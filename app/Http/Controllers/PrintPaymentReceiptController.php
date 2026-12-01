@@ -27,9 +27,9 @@ class PrintPaymentReceiptController extends Controller
             'payment' => $payment,
             'previousBalance' => $payment->balanceBefore(),
             'remaining' => $payment->balanceAfter(),
-            'words' => AmountInWords::spell((float) $payment->amount),
-            'money' => fn (float $amount): string => FormattedValue::of($amount, Currency::IraqiDinar)->number,
-            'currency' => Currency::IraqiDinar->symbol(),
+            'words' => AmountInWords::spellDollars((float) $payment->amount),
+            'money' => fn (float $amount): string => FormattedValue::of($amount, Currency::UsDollar)->number,
+            'currency' => Currency::UsDollar->symbol(),
             'fonts' => $document->fontFaces(),
         ]);
     }

@@ -2,6 +2,8 @@
 
 namespace App\Orders\Checkout;
 
+use App\Metrics\Currency;
+use App\Metrics\FormattedValue;
 use App\Models\Color;
 use App\Models\Item;
 use App\Models\LensPower;
@@ -35,15 +37,25 @@ class CheckoutCart
     private array $cart = [];
 
     /**
-     * The discount off the whole sale as the seller typed it in dinars. Not used while a percent is typed.
+     * The discount off the whole sale as the seller typed it in dollars. Not used while a percent is typed.
      */
     private float $cartDiscount = 0;
 
     /**
-     * The discount off the whole sale as the seller typed it in percent, or null when it is typed in dinars.
+     * The discount off the whole sale as the seller typed it in percent, or null when it is typed in dollars.
      * A percent follows the cart: add or take out packets and the discount changes with them.
      */
     private ?float $cartDiscountPercent = null;
+
+    /**
+     * The dollar rate in dinars the seller typed, or null to show the order's own rate (or the rate of the last sale).
+     */
+    private ?float $dinarRate = null;
+
+    /**
+     * The discount off the whole sale as the seller typed it in dinars, or null when it was not typed in dinars.
+     */
+    private ?float $cartDiscountDinars = null;
 
     /**
      * The power the seller is on for each item, by item id: a power's id, or "none" for the packets without a power.
@@ -89,6 +101,8 @@ class CheckoutCart
         $cart->cartDiscountPercent = isset($input['discount_percent']) && $input['discount_percent'] !== '' && $input['discount_percent'] !== null
             ? min(100.0, max(0.0, (float) $input['discount_percent']))
             : null;
+        $cart->dinarRate = isset($input['dinar_rate']) && is_numeric($input['dinar_rate']) ? (float) $input['dinar_rate'] : null;
+        $cart->cartDiscountDinars = isset($input['discount_dinars']) && is_numeric($input['discount_dinars']) ? max(0.0, (float) $input['discount_dinars']) : null;
         $cart->chosenPowers = array_map(fn (mixed $power): int|string => $power === 'none' || $power === null ? 'none' : (int) $power, (array) ($input['chosen_powers'] ?? []));
         $cart->chosenTypes = array_map('strval', (array) ($input['chosen_types'] ?? []));
 
@@ -141,11 +155,19 @@ class CheckoutCart
     }
 
     /**
-     * What the discount takes off the cart's total: the percent of the total to a whole dinar, or the amount.
+     * What the discount takes off the cart's total in dollars: its dinars at the cart's rate.
      */
     public function discount(): float
     {
         return $this->cartSummary()['discount'];
+    }
+
+    /**
+     * What the discount takes off the cart's total in dinars: the amount typed, or the percent of the dinars rounded down to 250.
+     */
+    public function discountDinars(): float
+    {
+        return $this->cartSummary()['discountDinars'];
     }
 
     /**
@@ -204,7 +226,7 @@ class CheckoutCart
      * and the sale's total before its discount, its discount (and the percent it was typed as), and what it comes to. A line the order already had keeps the price it was sold at; any other takes its item's sale price.
      * The totals come from the pieces, so a dozen that is not whole never shifts them.
      *
-     * @return array{lines: list<array<string, mixed>>, subtotal: float, subtotalText: string, discount: float, discountText: string, discountPercent: ?float, total: float, totalText: string}
+     * @return array{lines: list<array<string, mixed>>, subtotal: float, subtotalText: string, discount: float, discountText: string, discountPercent: ?float, total: float, totalText: string, dinarRate: float, subtotalDinars: float, subtotalDinarsText: string, discountDinars: float, discountDinarsText: string, totalDinars: float, totalDinarsText: string}
      */
     public function cartSummary(): array
     {
@@ -212,14 +234,16 @@ class CheckoutCart
         $powers = LensPower::withTrashed()->whereIn('id', array_filter(array_column($this->cart, 'lens_power_id')))->pluck('value', 'id');
         $colorNames = Color::withTrashed()->pluck('name', 'id');
         $savedLines = $this->linesOfThisOrder();
+        $dinarRate = $this->dinarRate();
 
         $lines = collect($this->cart)
             ->filter(fn (array $line): bool => $items->has($line['item_id']))
-            ->map(function (array $line, string $key) use ($items, $powers, $colorNames, $savedLines): array {
+            ->map(function (array $line, string $key) use ($items, $powers, $colorNames, $savedLines, $dinarRate): array {
                 $item = $items[$line['item_id']];
                 $pieces = $line['packets'] * (int) $item->pieces_per_packet;
                 $price = (float) ($savedLines[$key]['price'] ?? $item->sale_price);
-                $total = $pieces * $price / Item::PIECES_IN_A_DOZEN;
+                $totalDinars = Order::lineInDinars($price, $pieces, $dinarRate);
+                $total = round($totalDinars / ($dinarRate * 10), 2);
 
                 return [
                     'key' => $key,
@@ -234,26 +258,41 @@ class CheckoutCart
                     'breakdown' => __('filament/resources/order.checkout.breakdown', [
                         'pieces' => $this->number($pieces),
                         'dozens' => $this->number($pieces / Item::PIECES_IN_A_DOZEN),
-                        'price' => $this->number($price),
+                        'price' => $this->dinarsLabel(Order::priceInDinars($price, $dinarRate)),
                     ]),
                     'total' => $total,
-                    'totalText' => $this->number($total),
+                    'totalText' => $this->money($total),
+                    'totalDinars' => $totalDinars,
+                    'totalDinarsText' => Number::format($totalDinars),
                 ];
             })
             ->values();
 
-        $subtotal = (float) $lines->sum('total');
-        $discount = $this->discountOf($subtotal);
+        $subtotal = round((float) $lines->sum('total'), 2);
+        $subtotalDinars = (float) $lines->sum('totalDinars');
+        $discountDinars = $this->cartDiscountPercent !== null
+            ? Order::dinarsDownTo250($subtotalDinars * $this->cartDiscountPercent / 100)
+            : ($this->cartDiscountDinars ?? round($this->cartDiscount * $dinarRate * 10));
+        $discount = round($discountDinars / ($dinarRate * 10), 2);
+        $total = round($subtotal - $discount, 2);
+        $totalDinars = $subtotalDinars - $discountDinars;
 
         return [
             'lines' => $lines->all(),
             'subtotal' => $subtotal,
-            'subtotalText' => $this->number($subtotal),
+            'subtotalText' => $this->money($subtotal),
             'discount' => $discount,
-            'discountText' => $this->number($discount),
+            'discountText' => $this->money($discount),
             'discountPercent' => $this->cartDiscountPercent,
-            'total' => $subtotal - $discount,
-            'totalText' => $this->number($subtotal - $discount),
+            'dinarRate' => $dinarRate,
+            'subtotalDinars' => $subtotalDinars,
+            'subtotalDinarsText' => $this->dinarsLabel($subtotalDinars),
+            'discountDinars' => $discountDinars,
+            'discountDinarsText' => $this->dinarsLabel($discountDinars),
+            'totalDinars' => $totalDinars,
+            'totalDinarsText' => Number::format($totalDinars),
+            'total' => $total,
+            'totalText' => $this->money($total),
         ];
     }
 
@@ -299,6 +338,7 @@ class CheckoutCart
             'name' => $item->name,
             'image' => $this->imageOf($item),
             'price' => $this->number((float) $item->sale_price),
+            'priceDinars' => Number::format(Order::priceInDinars((float) $item->sale_price, $this->dinarRate())),
             'piecesPerPacket' => (int) $item->pieces_per_packet,
             'isOutOfStock' => $dozensLeft <= 0 || $types === [],
             'powers' => array_map(fn (array $power): array => [
@@ -383,14 +423,6 @@ class CheckoutCart
             ),
             $this->cart,
         ));
-    }
-
-    /**
-     * What the sale's discount takes off its total: the percent typed, of the total, to a whole dinar; else the amount typed.
-     */
-    private function discountOf(float $subtotal): float
-    {
-        return $this->cartDiscountPercent === null ? $this->cartDiscount : round($subtotal * $this->cartDiscountPercent / 100);
     }
 
     /**
@@ -537,6 +569,27 @@ class CheckoutCart
     private function imageOf(Item $item): ?string
     {
         return filled($item->image) ? Storage::disk('public')->url($item->image) : null;
+    }
+
+    /**
+     * The dollar rate in dinars the cart is shown at: the one the seller typed, else the order's own, else the rate of the last sale.
+     */
+    private function dinarRate(): float
+    {
+        return once(fn (): float => $this->dinarRate ?? $this->order?->dinar_rate ?? Order::latestDinarRate());
+    }
+
+    /**
+     * Dinars as the seller reads them on the sale screen, with the dinar's sign.
+     */
+    private function dinarsLabel(float $dinars): string
+    {
+        return Number::format($dinars).' '.Currency::IraqiDinar->symbol();
+    }
+
+    private function money(float $amount): string
+    {
+        return FormattedValue::of($amount, Currency::UsDollar)->number;
     }
 
     private function number(float|int $value): string

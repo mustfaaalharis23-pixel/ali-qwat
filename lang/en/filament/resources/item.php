@@ -57,8 +57,8 @@ return [
             'example' => 'The item was sold on three orders: 5, 4, and 3 dozens. The card shows 12 dozens.',
         ],
         'last_purchase_price' => [
-            'explanation' => 'What one dozen of this item cost in dinars on the last purchase: the final cost of one piece (its price + its transport) × 12 in the last batch that came in on an invoice both sides confirmed. This is the cost price the profit margin is worked out from.',
-            'example' => 'On the last invoice a piece cost 850 dinars and its transport 425 dinars, 1,275 a piece. The card shows 15,300 a dozen.',
+            'explanation' => 'What one dozen of this item cost in dollars on the last purchase: the final cost of one piece (its price + its transport) × 12 in the last batch that came in on an invoice both sides confirmed. This is the cost price the profit margin is worked out from.',
+            'example' => 'On the last invoice a piece cost 0.50 $ and its transport 0.25 $, 0.75 $ a piece. The card shows 9 $ a dozen.',
         ],
         'average_purchase_price' => [
             'explanation' => 'What one dozen of this item cost on average across every purchase: all the money paid for it over all the pieces bought × 12, so a big purchase weighs more than a small one. Only the invoices both sides confirmed are counted.',
@@ -88,7 +88,7 @@ return [
     'hints' => [
         'pieces_per_packet' => 'How many pieces one packet of this item holds: 20 or 24. The item is sold by the whole packet only, and its packet never changes.',
         'piece_price' => 'A piece :value',
-        'cost_price' => 'Where it comes from: the final cost of one piece in dinars (its price + its transport) × 12 on the last purchase invoice both sides confirmed. The system writes it; it is never typed.',
+        'cost_price' => 'Where it comes from: the final cost of one piece in dollars (its price + its transport) × 12 on the last purchase invoice both sides confirmed. The system writes it; it is never typed.',
     ],
 
     'by_power' => [

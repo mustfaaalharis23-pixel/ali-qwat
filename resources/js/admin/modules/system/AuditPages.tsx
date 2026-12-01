@@ -4,7 +4,7 @@ import { ArrowLeftRight, ClipboardList } from 'lucide-react';
 import { api } from '../../lib/api';
 import { cn, dateTime } from '../../lib/format';
 import { useT } from '../../lib/i18n';
-import { Badge, DescriptionList, Empty, Input, PageSpinner, toneOf, type Option } from '../../components/ui';
+import { Badge, DateInput, DescriptionList, Empty, PageSpinner, toneOf, type Option } from '../../components/ui';
 import { DataTable } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { QueryError } from '../../pages/NotFound';
@@ -50,11 +50,11 @@ export function AuditsPage() {
                     <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
                         <label className="flex items-center gap-1.5">
                             {t('filament/resources/audit.fields.created_from')}
-                            <Input type="date" value={from} onChange={(event) => setDate('created_from', event.target.value)} className={cn('h-9 w-auto', from && 'border-accent/50')} />
+                            <DateInput value={from} onChange={(picked) => setDate('created_from', picked)} className={cn('h-9 w-auto', from && 'border-accent/50')} />
                         </label>
                         <label className="flex items-center gap-1.5">
                             {t('filament/resources/audit.fields.created_until')}
-                            <Input type="date" value={until} onChange={(event) => setDate('created_until', event.target.value)} className={cn('h-9 w-auto', until && 'border-accent/50')} />
+                            <DateInput value={until} onChange={(picked) => setDate('created_until', picked)} className={cn('h-9 w-auto', until && 'border-accent/50')} />
                         </label>
                     </div>
                 }

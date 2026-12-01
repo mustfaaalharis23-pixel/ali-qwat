@@ -39,6 +39,7 @@ class PayoffApiTest extends TestCase
      */
     public function test_a_payoff_is_added_up_to_the_remaining(): void
     {
+        $this->fundYuanBox();
         $invoice = $this->invoiceOf(1000);
         $this->actingAs($this->userWith('payoff.view', 'payoff.create'));
 
@@ -70,6 +71,7 @@ class PayoffApiTest extends TestCase
      */
     public function test_a_payoff_is_edited_and_deleted(): void
     {
+        $this->fundYuanBox();
         $invoice = $this->invoiceOf(1000);
         $payoff = Payoff::query()->create(['invoice_id' => $invoice->id, 'amount' => 100, 'date' => today()]);
         $this->actingAs($this->userWith('payoff.view', 'payoff.update', 'payoff.delete'));

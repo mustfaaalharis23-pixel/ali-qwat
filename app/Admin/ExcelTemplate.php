@@ -29,7 +29,7 @@ class ExcelTemplate
      * @param  list<int>  $textColumns  Zero-based column indexes that must keep leading zeroes or symbols.
      * @param  int|null  $fillRowHeight  A taller height for the rows to fill, with their text centered vertically.
      */
-    public function write(string $path, array $translations, bool $rightToLeft, array $columnWidths, array $textColumns, ?int $fillRowHeight = null): void
+    public function write(string $path, array $translations, array $columnWidths, array $textColumns, ?int $fillRowHeight = null): void
     {
         $localizedColumns = array_column($translations, 'columns');
         $headers = array_map(
@@ -41,7 +41,7 @@ class ExcelTemplate
 
         try {
             $sheet = $writer->getCurrentSheet()->setName(implode(' - ', array_column($translations, 'order_tab')));
-            $sheet->setSheetView((new SheetView)->setFreezeRow(self::FIRST_DATA_ROW)->setRightToLeft($rightToLeft));
+            $sheet->setSheetView((new SheetView)->setFreezeRow(self::FIRST_DATA_ROW));
             foreach ($columnWidths as $index => $width) {
                 $sheet->setColumnWidth($width, $index + 1);
             }
@@ -58,7 +58,6 @@ class ExcelTemplate
             }
 
             $guide = $writer->addNewSheetAndMakeItCurrent()->setName(implode(' - ', array_column($translations, 'guide_tab')));
-            $guide->setSheetView((new SheetView)->setRightToLeft($rightToLeft));
             $guide->setColumnWidthForRange(65, 1, count($translations));
             $writer->addRow(Row::fromValues(array_column($translations, 'guide_title'), $heading)->setHeight(26));
 

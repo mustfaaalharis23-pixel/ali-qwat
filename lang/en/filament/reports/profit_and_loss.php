@@ -61,6 +61,7 @@ return [
         'unconfirmed_purchases' => 'Purchases waiting for a confirmation',
         'supplier_balance' => 'Owed to the suppliers',
         'accountant_box' => "Accountant's box",
+        'yuan_box' => 'Yuan box (at cost)',
         'cash_sales_box' => 'Cash sales box',
         'postpaid_sales_box' => 'Postpaid sales box',
         'total' => 'Company value',

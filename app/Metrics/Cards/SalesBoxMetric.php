@@ -11,7 +11,7 @@ use App\Metrics\Period;
 use App\Models\Order;
 
 /**
- * The sales box of one payment type in Iraqi dinar: its sales from the orders minus all the money transferred from it, of every cashier.
+ * The sales box of one payment type in US dollars: its sales from the orders minus all the money transferred from it, of every cashier.
  * It is the money still in the box now, so it has only one range, all. The formula comes from Order::boxBalance().
  * Each box card only gives its payment type; the label and the info are read by the payment type.
  */
@@ -54,6 +54,6 @@ abstract class SalesBoxMetric extends ValueMetric
 
     protected function currency(): ?Currency
     {
-        return Currency::IraqiDinar;
+        return Currency::UsDollar;
     }
 }

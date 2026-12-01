@@ -23,8 +23,10 @@ return [
         'view' => 'View', 'view_cards' => 'Cards view', 'view_table' => 'Table view',
     ],
     'form' => ['choose' => 'Choose…', 'optional' => 'Optional', 'required' => 'Required', 'none' => 'None', 'from' => 'From', 'until' => 'Until'],
+    'date_picker' => ['choose' => 'Choose a date', 'today' => 'Today', 'clear' => 'Clear', 'previous_month' => 'Previous month', 'next_month' => 'Next month', 'previous_year' => 'Previous year', 'next_year' => 'Next year', 'months' => 'Choose the month'],
     'metrics' => ['example' => 'Example'],
     'layout' => ['menu' => 'Menu', 'theme' => 'Switch light or dark', 'logout' => 'Sign out', 'search' => 'Search…', 'command_placeholder' => 'Go to a page…', 'subtitle' => 'Admin', 'theme_light' => 'Light', 'theme_dark' => 'Dark', 'theme_system' => 'System'],
+    'quick_create' => ['open' => 'New', 'title' => 'Quick create', 'order' => 'New order', 'purchase_invoice' => 'New purchase invoice', 'general_invoice' => 'New general invoice', 'customer' => 'New customer', 'item' => 'New item', 'supplier' => 'New supplier', 'container' => 'New container'],
     'login' => [
         'title' => 'Sign in', 'subtitle' => 'Welcome back. Sign in to continue.', 'email' => 'Email', 'password' => 'Password',
         'remember' => 'Keep me signed in', 'submit' => 'Sign in',
@@ -34,6 +36,8 @@ return [
         'go_home' => 'Back to the home page',
     ],
     'home' => [
+        'all_pages' => 'All pages',
+        'dashboards' => 'Dashboards',
         'action_new_order' => 'New order',
         'action_new_order_hint' => 'Sell from the stock',
         'action_new_purchase' => 'New purchase invoice',

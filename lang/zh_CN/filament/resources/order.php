@@ -6,6 +6,7 @@ return [
     'navigation_label' => '订单',
 
     'fields' => [
+        'dinar_rate' => '汇率',
         'cost_price' => '成本价',
         'total_cost' => '总成本',
         'profit' => '利润',
@@ -69,6 +70,10 @@ return [
     ],
 
     'checkout' => [
+        'dinar_rate_unit' => '千 IQD',
+        'per_dollar' => '1 美元 = :value IQD',
+        'in_dollars' => '美元 :amount',
+        'in_dollars_note' => '美元',
         'search' => '搜索商品',
         'no_results' => '没有匹配的商品',
         'per_dozen' => '每打',
@@ -96,11 +101,16 @@ return [
         'total' => '合计',
         'discount' => '折扣',
         'discount_amount' => '即 :amount',
+        'discount_value' => '折扣金额',
+        'discount_too_big' => '折扣必须小于合计。',
         'subtotal' => '折扣前',
         'net_total' => '净额',
         'price_by_system' => '最终价格在销售时由系统确定',
+        'rounding_note' => '第纳尔价格向上取整到 250 第纳尔。',
         'optional' => '可选',
         'weekly_payment_hint' => '客户预计每周为此订单支付的金额。仅作提醒。',
+        'weeks_to_finish' => ':weeks 周内付清，约在 :date',
+        'last_payment' => '，最后一期 :amount',
         'confirm' => '确认销售',
         'not_enough' => '库存不足 · 剩余 :packets 包（:dozens 打）',
     ],

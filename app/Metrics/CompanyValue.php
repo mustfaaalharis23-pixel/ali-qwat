@@ -3,6 +3,7 @@
 namespace App\Metrics;
 
 use App\Enums\OrderPaymentType;
+use App\Invoices\YuanBox;
 use App\Models\Invoice;
 use App\Models\Item;
 use App\Models\Order;
@@ -12,7 +13,7 @@ use Carbon\CarbonImmutable;
  * What the company was worth at a moment: what it owned minus what it owed.
  *
  *   value = the stock at cost + the purchases waiting for a confirmation − what is owed to the suppliers
- *           + the accountant's box + the cash sales box + the postpaid sales box
+ *           + the accountant's box + the yuan box at what its yuan cost + the cash sales box + the postpaid sales box
  *
  * Every part of it is worked out again from the invoices, the payoffs, and the orders up to that moment,
  * so an old month can be asked about at any time and nothing has to be written down every day.
@@ -28,6 +29,7 @@ readonly class CompanyValue
         public float $unconfirmedPurchases,
         public float $supplierBalance,
         public float $accountantBox,
+        public float $yuanBox,
         public float $cashSalesBox,
         public float $postpaidSalesBox,
     ) {}
@@ -45,6 +47,7 @@ readonly class CompanyValue
             unconfirmedPurchases: Invoice::unconfirmedPurchasesAt($moment),
             supplierBalance: Invoice::supplierBalanceAt($moment),
             accountantBox: Invoice::accountantBalance($upToTheMoment),
+            yuanBox: (new YuanBox)->cost($moment),
             cashSalesBox: Order::boxBalance(OrderPaymentType::Cash, $upToTheMoment),
             postpaidSalesBox: Order::boxBalance(OrderPaymentType::Postpaid, $upToTheMoment),
         );
@@ -59,6 +62,7 @@ readonly class CompanyValue
             + $this->unconfirmedPurchases
             - $this->supplierBalance
             + $this->accountantBox
+            + $this->yuanBox
             + $this->cashSalesBox
             + $this->postpaidSalesBox;
     }

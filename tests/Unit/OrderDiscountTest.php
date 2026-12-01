@@ -57,12 +57,12 @@ class OrderDiscountTest extends TestCase
     }
 
     /**
-     * EN: The shares are whole dinars and always add up to the discount: 10,000 over three lines of 15,000 each is
-     *     3,333 + 3,333 + 3,334, and the order becomes 35,000.
-     * AR: الحصص بالدينار الكامل ومجموعها دائماً نفس الخصم: 10,000 على ثلاث بنود كل واحد 15,000 تصير
-     *     3,333 + 3,333 + 3,334، والأوردر يصير 35,000.
+     * EN: The shares are in cents and always add up to the discount: 10,000 over three lines of 15,000 each is
+     *     3,333.33 + 3,333.33 + 3,333.34, and the order becomes 35,000.
+     * AR: الحصص بالسنت ومجموعها دائماً نفس الخصم: 10,000 على ثلاث بنود كل واحد 15,000 تصير
+     *     3,333.33 + 3,333.33 + 3,333.34، والأوردر يصير 35,000.
      */
-    public function test_the_shares_are_whole_dinars_that_add_up_to_the_discount(): void
+    public function test_the_shares_are_cents_that_add_up_to_the_discount(): void
     {
         $order = $this->sell([
             new CheckoutLine($this->item()->id, packets: 10),
@@ -70,7 +70,7 @@ class OrderDiscountTest extends TestCase
             new CheckoutLine($this->item()->id, packets: 10),
         ], discount: 10000);
 
-        $this->assertEquals([3333, 3333, 3334], $order->items()->orderBy('id')->pluck('discount')->all());
+        $this->assertEquals([3333.33, 3333.33, 3333.34], $order->items()->orderBy('id')->pluck('discount')->all());
         $this->assertEquals(35000, $order->total_amount);
     }
 

@@ -53,6 +53,28 @@ class AmountInWords
     }
 
     /**
+     * An amount of dollars and cents in words, in the given language or the language of the app: rounded to the cent first,
+     * a whole amount without cents, and an amount under one dollar without dollars.
+     */
+    public static function spellDollars(float $amount, ?string $locale = null): string
+    {
+        $locale ??= app()->getLocale();
+        $totalCents = (int) round($amount * 100);
+        $dollars = intdiv($totalCents, 100);
+        $cents = $totalCents % 100;
+
+        $inWords = fn (int $number): string => $locale === 'ar' ? self::arabic($number) : Number::spell($number, locale: $locale);
+        $dollarsText = trans_choice('invoices.amount_in_words.dollars', $dollars, ['words' => $inWords($dollars)], $locale);
+        $centsText = trans_choice('invoices.amount_in_words.cents', $cents, ['words' => $inWords($cents)], $locale);
+
+        return match (true) {
+            $cents === 0 => $dollarsText,
+            $dollars === 0 => $centsText,
+            default => __('invoices.amount_in_words.joined', ['dollars' => $dollarsText, 'cents' => $centsText], $locale),
+        };
+    }
+
+    /**
      * A whole number in Arabic words: each scale it holds, from the largest, then what is left under a thousand, joined by "و".
      */
     private static function arabic(int $number): string

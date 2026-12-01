@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\Catalog\ColorSetController;
 use App\Http\Controllers\Admin\Purchases\ContainerController;
 use App\Http\Controllers\Admin\Purchases\InvoiceCategoryController;
 use App\Http\Controllers\Admin\Purchases\PayoffController;
@@ -21,6 +22,7 @@ Route::prefix('purchase-invoices')->name('purchase-invoices.')->controller(Purch
     Route::get('chart', 'chart')->name('chart');
     Route::get('line-options', 'lineOptions')->name('line-options');
     Route::get('lens-power-options', 'lensPowerOptions')->name('lens-power-options');
+    Route::get('color-set-options', [ColorSetController::class, 'options'])->name('color-set-options');
     Route::get('line-item/{description}', 'lineItem')->whereNumber('description')->name('line-item');
     Route::get('supplier-debt/{supplier}', 'supplierDebt')->whereNumber('supplier')->name('supplier-debt');
     Route::get('{invoice}', 'show')->whereNumber('invoice')->name('show');

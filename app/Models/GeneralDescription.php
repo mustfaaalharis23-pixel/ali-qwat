@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['name', 'type', 'is_purchases_description', 'is_capital_movement'])]
+#[Fillable(['name', 'type', 'is_purchases_description', 'is_capital_movement', 'is_yuan_transfer'])]
 class GeneralDescription extends BaseModel
 {
     /** @use HasFactory<GeneralDescriptionFactory> */
@@ -23,6 +23,15 @@ class GeneralDescription extends BaseModel
     public static function purchases(): self
     {
         return once(static fn (): self => static::query()->where('is_purchases_description', true)->firstOrFail());
+    }
+
+    /**
+     * The single transfer to China general description, which the migration adds: the dollars sent to China to be changed into
+     * yuan are saved under it. It only moves money from the accountant's box to the yuan box, so it is not an expense.
+     */
+    public static function yuanTransfer(): self
+    {
+        return once(static fn (): self => static::query()->where('is_yuan_transfer', true)->firstOrFail());
     }
 
     /**
@@ -67,6 +76,7 @@ class GeneralDescription extends BaseModel
             'type' => InvoiceType::class,
             'is_purchases_description' => 'boolean',
             'is_capital_movement' => 'boolean',
+            'is_yuan_transfer' => 'boolean',
         ];
     }
 }

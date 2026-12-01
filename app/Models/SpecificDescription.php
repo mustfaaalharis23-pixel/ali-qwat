@@ -28,6 +28,30 @@ class SpecificDescription extends BaseModel
     }
 
     /**
+     * The description a transfer to China is saved under: the first description under the transfer to China general description,
+     * or null when there is none.
+     */
+    public static function forYuanTransfer(): ?self
+    {
+        return static::query()
+            ->where('general_description_id', GeneralDescription::yuanTransfer()->id)
+            ->oldest('id')
+            ->first();
+    }
+
+    /**
+     * The description an exchange difference is saved under: what the dinars on a cashier were changed into, above or below
+     * what they were sold for. The first such description, or null when there is none.
+     */
+    public static function forExchangeDifference(): ?self
+    {
+        return static::query()
+            ->where('is_exchange_difference', true)
+            ->oldest('id')
+            ->first();
+    }
+
+    /**
      * The general description this specific description is under.
      *
      * @return BelongsTo<GeneralDescription, $this>
@@ -56,6 +80,7 @@ class SpecificDescription extends BaseModel
     {
         return [
             'transfer_type' => OrderPaymentType::class,
+            'is_exchange_difference' => 'boolean',
         ];
     }
 }

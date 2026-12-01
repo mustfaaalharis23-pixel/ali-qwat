@@ -26,6 +26,7 @@ class OrderFactory extends Factory
             'cashier_id' => User::factory()->cashier(),
             'payment_type' => fake()->randomElement(OrderPaymentType::cases()),
             'date' => fake()->date(),
+            'dinar_rate' => Order::DEFAULT_DINAR_RATE,
         ];
     }
 }

@@ -8,7 +8,7 @@ import { cn, date, money, number } from '../../lib/format';
 import { useCreateAnother, useForm, useSave } from '../../lib/form';
 import { useT } from '../../lib/i18n';
 import { CreateAnotherButton } from '../../components/CreateAnotherButton';
-import { Badge, Button, ButtonLink, DescriptionList, Empty, Field, Input, MoneyInput, PageSpinner, Skeleton, Spinner, Textarea, toast } from '../../components/ui';
+import { Badge, Button, ButtonLink, DateInput, DescriptionList, Empty, Field, Input, MoneyInput, PageSpinner, Skeleton, Spinner, Textarea, toast } from '../../components/ui';
 import { useImageEditor } from '../../components/ImageEditor';
 import { DataTable } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -253,7 +253,7 @@ function GeneralInvoiceForm({ invoice }: { invoice: GeneralInvoice | null }) {
                             {(fieldId) => <Input id={fieldId} autoFocus value={values.name} maxLength={255} onChange={(event) => form.set('name', event.target.value)} invalid={Boolean(form.errors.name)} />}
                         </Field>
                         <Field label={t('filament/resources/invoice.fields.date')} error={form.errors.date} required>
-                            {(fieldId) => <Input id={fieldId} type="date" value={values.date} onChange={(event) => form.set('date', event.target.value)} invalid={Boolean(form.errors.date)} />}
+                            {(fieldId) => <DateInput id={fieldId} value={values.date} onChange={(picked) => form.set('date', picked)} invalid={Boolean(form.errors.date)} />}
                         </Field>
                         <Field label={t('filament/resources/invoice.fields.type')} error={form.errors.type} required>
                             {() => (

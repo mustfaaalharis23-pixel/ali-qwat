@@ -33,6 +33,10 @@ class UpdateOrder
         $this->ensurePaymentTypeIsGiven($data);
         $this->ensureHasLines($data);
 
+        if ($data->dinarRate !== null) {
+            Order::ensureDinarRateIsInTheMarket($data->dinarRate);
+        }
+
         $hasPayments = $order->allocations()->exists();
 
         if ($hasPayments) {
@@ -53,6 +57,7 @@ class UpdateOrder
                 'date' => $data->date,
                 'notes' => $data->notes,
                 'weekly_payment' => $data->weeklyPayment,
+                ...($data->dinarRate === null ? [] : ['dinar_rate' => $data->dinarRate]),
             ]);
 
             foreach ($keptLines as $lineId => $line) {
@@ -74,7 +79,7 @@ class UpdateOrder
             $savedLines->whereNotIn('id', array_keys($keptLines))->each(fn (OrderItem $line): ?bool => $line->delete());
 
             $order->refresh()->recalculateAmounts();
-            $order->applyDiscount($data->discount);
+            $order->applyDiscount($data->discount, $data->discountDinars);
 
             $this->ensureNotBelowWhatWasPaid($order);
             $this->ensureWeeklyPaymentFits($order);
@@ -252,7 +257,7 @@ class UpdateOrder
             return;
         }
 
-        $paid = FormattedValue::of($order->paid_amount, Currency::IraqiDinar);
+        $paid = FormattedValue::of($order->paid_amount, Currency::UsDollar);
 
         throw ValidationException::withMessages([
             'items' => __('orders.validation.order_below_paid_amount', ['paid' => "{$paid->number} {$paid->currency}"]),
