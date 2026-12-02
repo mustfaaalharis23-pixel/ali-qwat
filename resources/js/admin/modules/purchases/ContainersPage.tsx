@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, Container as ContainerIcon, Info, LogOut, Pencil, Plus, RotateCcw, Scissors, Search, Trash2, TriangleAlert, Truck } from 'lucide-react';
@@ -277,13 +277,55 @@ interface ContainerInvoice {
 interface InvoiceChoice extends SearchOption {
     supplier: string | null;
     date: string | null;
-    cbm: number;
     amount: number;
 }
 
+/** One purchase invoice in an add window's list: ticked (many) or chosen (one), with its supplier, date, and amount. */
+function InvoiceChoiceRow({ invoice, selected, multiple, onToggle }: { invoice: InvoiceChoice; selected: boolean; multiple: boolean; onToggle: () => void }) {
+    return (
+        <label className={cn('flex cursor-pointer items-center gap-3 px-3.5 py-3 transition-colors hover:bg-hover', selected && 'bg-accent-soft/40')}>
+            <input
+                type={multiple ? 'checkbox' : 'radio'}
+                className="size-4 shrink-0 rounded border-line-strong accent-[var(--color-accent)]"
+                checked={selected}
+                onChange={onToggle}
+            />
+            <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{invoice.label}</span>
+                <span className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted">
+                    {invoice.supplier && <span className="truncate">{invoice.supplier}</span>}
+                    {invoice.date && <span dir="ltr">{date(invoice.date)}</span>}
+                </span>
+            </span>
+            <span dir="ltr" className="shrink-0 text-xs text-muted tabular-nums">
+                {number(invoice.amount)} ¥
+            </span>
+        </label>
+    );
+}
+
+/** The scrolling list of an add window: a few placeholders while it loads, and a line when nothing is there. */
+function InvoiceChoiceList({ loading, empty, children }: { loading: boolean; empty: string; children: ReactNode[] }) {
+    return (
+        <div className="max-h-[55vh] divide-y divide-line overflow-y-auto rounded-xl border border-line">
+            {loading ? (
+                <div className="space-y-2 p-3">
+                    {Array.from({ length: 4 }).map((_, index) => (
+                        <div key={index} className="h-12 animate-pulse rounded-lg bg-subtle" />
+                    ))}
+                </div>
+            ) : children.length === 0 ? (
+                <p className="px-4 py-10 text-center text-sm text-muted">{empty}</p>
+            ) : (
+                children
+            )}
+        </div>
+    );
+}
+
 /**
- * Adds purchase invoices that are in no container to this one: every such invoice is listed with its supplier, date, CBM, and amount,
- * many can be ticked at once (or all that the search shows), and the footer keeps the count and the CBM of what is ticked.
+ * Adds purchase invoices that are in no container to this one: every such invoice is listed with its supplier, date, and amount,
+ * many can be ticked at once (or all that the search shows), and the footer keeps the count of what is ticked.
  */
 function AddInvoicesDialog({ containerId, onClose }: { containerId: number; onClose: () => void }) {
     const t = useT();
@@ -304,7 +346,6 @@ function AddInvoicesDialog({ containerId, onClose }: { containerId: number; onCl
     });
     const invoices = data?.data ?? [];
     const chosenList = Object.values(chosen);
-    const chosenCbm = chosenList.reduce((sum, invoice) => sum + invoice.cbm, 0);
     const allShownChosen = invoices.length > 0 && invoices.every((invoice) => chosen[String(invoice.value)]);
 
     const toggle = (invoice: InvoiceChoice) =>
@@ -340,7 +381,7 @@ function AddInvoicesDialog({ containerId, onClose }: { containerId: number; onCl
             title={t('filament/resources/container.actions.add_invoices')}
             footer={
                 <>
-                    <span className="me-auto self-center text-sm text-muted tabular-nums">{chosenList.length > 0 && key('chosen', { count: chosenList.length, cbm: number(chosenCbm, 3) })}</span>
+                    <span className="me-auto self-center text-sm text-muted tabular-nums">{chosenList.length > 0 && key('chosen', { count: chosenList.length })}</span>
                     <Button onClick={onClose}>{t('admin.actions.cancel')}</Button>
                     <Button variant="primary" disabled={chosenList.length === 0} loading={add.isPending} onClick={() => add.mutate(chosenList.map((invoice) => Number(invoice.value)))}>
                         {chosenList.length > 0 ? key('add', { count: chosenList.length }) : t('admin.actions.add')}
@@ -359,41 +400,11 @@ function AddInvoicesDialog({ containerId, onClose }: { containerId: number; onCl
                         {key('select_all', { count: invoices.length })}
                     </label>
                 )}
-                <div className="max-h-[55vh] divide-y divide-line overflow-y-auto rounded-xl border border-line">
-                    {isLoading ? (
-                        <div className="space-y-2 p-3">
-                            {Array.from({ length: 4 }).map((_, index) => (
-                                <div key={index} className="h-12 animate-pulse rounded-lg bg-subtle" />
-                            ))}
-                        </div>
-                    ) : invoices.length === 0 ? (
-                        <p className="px-4 py-10 text-center text-sm text-muted">{key('none')}</p>
-                    ) : (
-                        invoices.map((invoice) => {
-                            const isChosen = Boolean(chosen[String(invoice.value)]);
-                            return (
-                                <label key={invoice.value} className={cn('flex cursor-pointer items-center gap-3 px-3.5 py-3 transition-colors hover:bg-hover', isChosen && 'bg-accent-soft/40')}>
-                                    <input type="checkbox" className="size-4 shrink-0 rounded border-line-strong accent-[var(--color-accent)]" checked={isChosen} onChange={() => toggle(invoice)} />
-                                    <span className="min-w-0 flex-1">
-                                        <span className="block truncate text-sm font-medium">{invoice.label}</span>
-                                        <span className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted">
-                                            {invoice.supplier && <span className="truncate">{invoice.supplier}</span>}
-                                            {invoice.date && <span dir="ltr">{date(invoice.date)}</span>}
-                                        </span>
-                                    </span>
-                                    <span className="shrink-0 text-end text-xs tabular-nums">
-                                        <span dir="ltr" className="block font-semibold text-info">
-                                            {number(invoice.cbm, 3)} CBM
-                                        </span>
-                                        <span dir="ltr" className="block text-muted">
-                                            {number(invoice.amount)} ¥
-                                        </span>
-                                    </span>
-                                </label>
-                            );
-                        })
-                    )}
-                </div>
+                <InvoiceChoiceList loading={isLoading} empty={key('none')}>
+                    {invoices.map((invoice) => (
+                        <InvoiceChoiceRow key={invoice.value} invoice={invoice} selected={Boolean(chosen[String(invoice.value)])} multiple onToggle={() => toggle(invoice)} />
+                    ))}
+                </InvoiceChoiceList>
             </div>
         </Modal>
     );
@@ -420,7 +431,15 @@ function AddPartDialog({ containerId, onClose }: { containerId: number; onClose:
     const key = (name: string, replace = {}) => t(`filament/resources/container.actions.add_part_of_invoice.${name}`, replace);
     const [invoiceId, setInvoiceId] = useState<number | null>(null);
     const [cartons, setCartons] = useState<Record<number, string>>({});
-    const { data: invoices } = useQuery({ queryKey: ['options', 'splittable', containerId], queryFn: () => api.get<{ data: SearchOption[] }>(`/containers/${containerId}/splittable`) });
+    const [search, setSearch] = useState('');
+    const { data: invoices, isLoading } = useQuery({ queryKey: ['options', 'splittable', containerId], queryFn: () => api.get<{ data: InvoiceChoice[] }>(`/containers/${containerId}/splittable`) });
+    const term = search.trim().toLowerCase();
+    const shown = (invoices?.data ?? []).filter((invoice) => term === '' || `${invoice.label} ${invoice.supplier ?? ''}`.toLowerCase().includes(term));
+    const chosenInvoice = (invoices?.data ?? []).find((invoice) => invoice.value === invoiceId) ?? null;
+    const choose = (id: number | null) => {
+        setInvoiceId(id);
+        setCartons({});
+    };
     const { data: lines, isFetching } = useQuery({
         queryKey: ['options', 'splittable-lines', containerId, invoiceId],
         queryFn: () => api.get<{ lines: SplitLine[] }>(`/containers/${containerId}/splittable/${invoiceId}`),
@@ -472,26 +491,34 @@ function AddPartDialog({ containerId, onClose }: { containerId: number; onClose:
             }
         >
             <div className="space-y-4">
-                <Field label={key('invoice')} required>
-                    {(id) => (
-                        <select
-                            id={id}
-                            value={invoiceId ?? ''}
-                            onChange={(event) => {
-                                setInvoiceId(event.target.value ? Number(event.target.value) : null);
-                                setCartons({});
-                            }}
-                            className="h-9.5 w-full rounded-lg border border-line bg-surface px-3 text-sm"
-                        >
-                            <option value="">{t('admin.form.choose')}</option>
-                            {(invoices?.data ?? []).map((option) => (
-                                <option key={option.value} value={option.value}>
-                                    {option.label} · {option.description}
-                                </option>
+                {chosenInvoice ? (
+                    <div className="space-y-1.5">
+                        <p className="text-[13px] font-medium">{key('invoice')}</p>
+                        <div className="flex items-center gap-2 overflow-hidden rounded-xl border border-accent/40">
+                            <div className="min-w-0 flex-1">
+                                <InvoiceChoiceRow invoice={chosenInvoice} selected multiple={false} onToggle={() => undefined} />
+                            </div>
+                            <Button size="sm" variant="ghost" className="me-2 shrink-0" onClick={() => choose(null)}>
+                                {key('change')}
+                            </Button>
+                        </div>
+                    </div>
+                ) : (
+                    <div className="space-y-3">
+                        <p className="text-[13px] font-medium">
+                            {key('invoice')} <span className="text-danger">*</span>
+                        </p>
+                        <div className="relative">
+                            <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
+                            <Input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('admin.table.search')} className="ps-9" />
+                        </div>
+                        <InvoiceChoiceList loading={isLoading} empty={key('none')}>
+                            {shown.map((invoice) => (
+                                <InvoiceChoiceRow key={invoice.value} invoice={invoice} selected={false} multiple={false} onToggle={() => choose(Number(invoice.value))} />
                             ))}
-                        </select>
-                    )}
-                </Field>
+                        </InvoiceChoiceList>
+                    </div>
+                )}
                 {isFetching && <p className="text-sm text-muted">…</p>}
                 {lines?.lines.map((line) => (
                     <div key={line.id} className="flex flex-col gap-3 rounded-xl border border-line p-3 sm:flex-row">

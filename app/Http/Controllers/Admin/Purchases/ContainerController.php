@@ -180,7 +180,7 @@ class ContainerController extends Controller
 
     /**
      * The purchase invoices in no container, for the add dialog, searched by name or number, newest first,
-     * each with its supplier, date, CBM, and amount so the user can tell them apart and choose many at once.
+     * each with its supplier, date, and amount so the user can tell them apart and choose many at once.
      */
     public function invoiceOptions(Request $request, int $container): JsonResponse
     {
@@ -195,13 +195,7 @@ class ContainerController extends Controller
                 ->when(ctype_digit($term), fn (Builder $query) => $query->orWhere('id', (int) $term)));
         }
 
-        return response()->json(['data' => $query->limit(200)->get()->map(fn (Invoice $invoice): array => [
-            ...$this->option($invoice),
-            'supplier' => $invoice->supplier?->name_ar,
-            'date' => $invoice->date?->toDateString(),
-            'cbm' => (float) $invoice->cbm,
-            'amount' => (float) $invoice->amount,
-        ])->values()]);
+        return response()->json(['data' => $query->limit(200)->get()->map(fn (Invoice $invoice): array => $this->listedOption($invoice))->values()]);
     }
 
     /**
@@ -237,15 +231,16 @@ class ContainerController extends Controller
     }
 
     /**
-     * The purchase invoices that can be split into this container: in no container and not confirmed yet, newest first.
+     * The purchase invoices that can be split into this container: in no container and not confirmed yet, newest first,
+     * each with its supplier, date, and amount, as the add dialog lists them.
      */
     public function splittable(int $container): JsonResponse
     {
         $record = Container::query()->findOrFail($container);
         abort_unless($this->canChangeInvoices($record), 403);
 
-        return response()->json(['data' => $this->splittableQuery()->with(['supplier' => fn ($query) => $query->withTrashed()])->orderByDesc('date')->get()
-            ->map(fn (Invoice $invoice): array => $this->option($invoice))->values()]);
+        return response()->json(['data' => $this->splittableQuery()->with(['supplier' => fn ($query) => $query->withTrashed()])->orderByDesc('date')->orderByDesc('id')->get()
+            ->map(fn (Invoice $invoice): array => $this->listedOption($invoice))->values()]);
     }
 
     /**
@@ -324,6 +319,21 @@ class ContainerController extends Controller
             'value' => $invoice->id,
             'label' => "#{$invoice->id} · {$invoice->name}",
             'description' => $invoice->supplier?->name_ar,
+        ];
+    }
+
+    /**
+     * An invoice as the add dialogs list it: the option, with its supplier, date, and amount, so invoices can be told apart.
+     *
+     * @return array{value: int, label: string, description: ?string, supplier: ?string, date: ?string, amount: float}
+     */
+    private function listedOption(Invoice $invoice): array
+    {
+        return [
+            ...$this->option($invoice),
+            'supplier' => $invoice->supplier?->name_ar,
+            'date' => $invoice->date?->toDateString(),
+            'amount' => (float) $invoice->amount,
         ];
     }
 

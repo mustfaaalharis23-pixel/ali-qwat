@@ -37,6 +37,8 @@ return [
             'label' => 'Add part of an invoice',
             'description' => 'Choose a purchase invoice and write how many cartons of each line go into this container. They become a new invoice in the container, and the original keeps the rest.',
             'invoice' => 'Purchase invoice',
+            'change' => 'Change',
+            'none' => 'No unconfirmed purchase invoices outside the containers.',
             'cartons' => 'Cartons going into this container',
             'cartons_hint' => 'Out of :count cartons',
             'done' => 'The part was added to the container as invoice :name.',
@@ -59,7 +61,7 @@ return [
     'add_invoices' => [
         'select_all' => 'Select all (:count invoices)',
         'none' => 'No purchase invoices outside the containers.',
-        'chosen' => ':count chosen · :cbm CBM',
+        'chosen' => ':count chosen',
         'add' => 'Add :count',
     ],
 

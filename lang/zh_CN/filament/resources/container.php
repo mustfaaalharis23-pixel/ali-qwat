@@ -37,6 +37,8 @@ return [
             'label' => '添加单据的一部分',
             'description' => '选择一张采购单，并填写每条明细行有多少箱装入此集装箱。这些会成为集装箱中的一张新单据，原单保留其余部分。',
             'invoice' => '采购单',
+            'change' => '更换',
+            'none' => '没有未装柜且未确认的采购单。',
             'cartons' => '装入此集装箱的箱数',
             'cartons_hint' => '共 :count 箱',
             'done' => '该部分已作为单据 :name 加入集装箱。',
@@ -59,7 +61,7 @@ return [
     'add_invoices' => [
         'select_all' => '全选（:count 张采购单）',
         'none' => '没有未装柜的采购单。',
-        'chosen' => '已选 :count · :cbm CBM',
+        'chosen' => '已选 :count',
         'add' => '添加 :count',
     ],
 
