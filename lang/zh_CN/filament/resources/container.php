@@ -56,6 +56,13 @@ return [
         ],
     ],
 
+    'add_invoices' => [
+        'select_all' => '全选（:count 张采购单）',
+        'none' => '没有未装柜的采购单。',
+        'chosen' => '已选 :count · :cbm CBM',
+        'add' => '添加 :count',
+    ],
+
     'widgets' => [
         'totals' => [
             'total_cbm' => '总 CBM',

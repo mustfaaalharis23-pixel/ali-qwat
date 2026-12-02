@@ -179,7 +179,8 @@ class ContainerController extends Controller
     }
 
     /**
-     * The purchase invoices in no container, for the add dialog, searched by name or number.
+     * The purchase invoices in no container, for the add dialog, searched by name or number, newest first,
+     * each with its supplier, date, CBM, and amount so the user can tell them apart and choose many at once.
      */
     public function invoiceOptions(Request $request, int $container): JsonResponse
     {
@@ -194,7 +195,13 @@ class ContainerController extends Controller
                 ->when(ctype_digit($term), fn (Builder $query) => $query->orWhere('id', (int) $term)));
         }
 
-        return response()->json(['data' => $query->limit(50)->get()->map(fn (Invoice $invoice): array => $this->option($invoice))->values()]);
+        return response()->json(['data' => $query->limit(200)->get()->map(fn (Invoice $invoice): array => [
+            ...$this->option($invoice),
+            'supplier' => $invoice->supplier?->name_ar,
+            'date' => $invoice->date?->toDateString(),
+            'cbm' => (float) $invoice->cbm,
+            'amount' => (float) $invoice->amount,
+        ])->values()]);
     }
 
     /**

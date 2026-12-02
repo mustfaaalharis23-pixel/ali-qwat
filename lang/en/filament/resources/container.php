@@ -56,6 +56,13 @@ return [
         ],
     ],
 
+    'add_invoices' => [
+        'select_all' => 'Select all (:count invoices)',
+        'none' => 'No purchase invoices outside the containers.',
+        'chosen' => ':count chosen · :cbm CBM',
+        'add' => 'Add :count',
+    ],
+
     'widgets' => [
         'totals' => [
             'total_cbm' => 'Total CBM',

@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, Container as ContainerIcon, Info, LogOut, Pencil, Plus, RotateCcw, Scissors, Trash2, TriangleAlert, Truck } from 'lucide-react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Archive, Container as ContainerIcon, Info, LogOut, Pencil, Plus, RotateCcw, Scissors, Search, Trash2, TriangleAlert, Truck } from 'lucide-react';
 import { api } from '../../lib/api';
-import { date, number } from '../../lib/format';
+import { cn, date, number } from '../../lib/format';
 import { useCreateAnother, useForm, useSave } from '../../lib/form';
 import { useT } from '../../lib/i18n';
 import { CreateAnotherButton } from '../../components/CreateAnotherButton';
@@ -11,7 +11,7 @@ import { Badge, Button, ButtonLink, Card, CardBody, CardHeader, ConfirmDialog, D
 import { DataTable } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { RemoteMetric } from '../../components/MetricCard';
-import { SearchSelect, type SearchOption } from '../../components/SearchSelect';
+import type { SearchOption } from '../../components/SearchSelect';
 import { useRecordActions, type Abilities } from '../../components/RecordActions';
 import { QueryError } from '../../pages/NotFound';
 import { dollars, EnumBadge, Facts, toNumber, type EnumValue, type Fact } from './shared';
@@ -273,10 +273,57 @@ interface ContainerInvoice {
     status: EnumValue | null;
 }
 
-/** Adds purchase invoices that are in no container to this one. */
+/** A purchase invoice in no container, as the add window lists it. */
+interface InvoiceChoice extends SearchOption {
+    supplier: string | null;
+    date: string | null;
+    cbm: number;
+    amount: number;
+}
+
+/**
+ * Adds purchase invoices that are in no container to this one: every such invoice is listed with its supplier, date, CBM, and amount,
+ * many can be ticked at once (or all that the search shows), and the footer keeps the count and the CBM of what is ticked.
+ */
 function AddInvoicesDialog({ containerId, onClose }: { containerId: number; onClose: () => void }) {
     const t = useT();
-    const [chosen, setChosen] = useState<SearchOption[]>([]);
+    const key = (name: string, replace?: Record<string, string | number>) => t(`filament/resources/container.add_invoices.${name}`, replace);
+    const [search, setSearch] = useState('');
+    const [term, setTerm] = useState('');
+    const [chosen, setChosen] = useState<Record<string, InvoiceChoice>>({});
+
+    useEffect(() => {
+        const timer = setTimeout(() => setTerm(search.trim()), 300);
+        return () => clearTimeout(timer);
+    }, [search]);
+
+    const { data, isLoading } = useQuery({
+        queryKey: ['options', 'container-invoices', containerId, term],
+        queryFn: () => api.get<{ data: InvoiceChoice[] }>(`/containers/${containerId}/invoice-options`, { search: term }),
+        placeholderData: keepPreviousData,
+    });
+    const invoices = data?.data ?? [];
+    const chosenList = Object.values(chosen);
+    const chosenCbm = chosenList.reduce((sum, invoice) => sum + invoice.cbm, 0);
+    const allShownChosen = invoices.length > 0 && invoices.every((invoice) => chosen[String(invoice.value)]);
+
+    const toggle = (invoice: InvoiceChoice) =>
+        setChosen((current) => {
+            const next = { ...current };
+            if (next[String(invoice.value)]) delete next[String(invoice.value)];
+            else next[String(invoice.value)] = invoice;
+            return next;
+        });
+    const toggleAll = () =>
+        setChosen((current) => {
+            const next = { ...current };
+            invoices.forEach((invoice) => {
+                if (allShownChosen) delete next[String(invoice.value)];
+                else next[String(invoice.value)] = invoice;
+            });
+            return next;
+        });
+
     const add = useSave((ids: number[]) => api.post<{ message: string }>(`/containers/${containerId}/invoices`, { ids }), {
         invalidate: ['list', 'record', 'metric', 'options'],
         onSuccess: (result) => {
@@ -288,37 +335,65 @@ function AddInvoicesDialog({ containerId, onClose }: { containerId: number; onCl
     return (
         <Modal
             open
+            size="lg"
             onClose={onClose}
             title={t('filament/resources/container.actions.add_invoices')}
             footer={
                 <>
+                    <span className="me-auto self-center text-sm text-muted tabular-nums">{chosenList.length > 0 && key('chosen', { count: chosenList.length, cbm: number(chosenCbm, 3) })}</span>
                     <Button onClick={onClose}>{t('admin.actions.cancel')}</Button>
-                    <Button variant="primary" disabled={chosen.length === 0} loading={add.isPending} onClick={() => add.mutate(chosen.map((option) => Number(option.value)))}>
-                        {t('admin.actions.add')}
+                    <Button variant="primary" disabled={chosenList.length === 0} loading={add.isPending} onClick={() => add.mutate(chosenList.map((invoice) => Number(invoice.value)))}>
+                        {chosenList.length > 0 ? key('add', { count: chosenList.length }) : t('admin.actions.add')}
                     </Button>
                 </>
             }
         >
             <div className="space-y-3">
-                <SearchSelect
-                    endpoint={`/containers/${containerId}/invoice-options`}
-                    value={null}
-                    placeholder={t('filament/resources/purchase_invoice.plural_label')}
-                    onChange={(_, option) => option && !chosen.some((other) => other.value === option.value) && setChosen([...chosen, option])}
-                />
-                {chosen.length > 0 && (
-                    <div className="divide-y divide-line rounded-lg border border-line">
-                        {chosen.map((option) => (
-                            <div key={option.value} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
-                                <span className="min-w-0">
-                                    <span className="block truncate font-medium">{option.label}</span>
-                                    {option.description && <span className="block truncate text-xs text-muted">{option.description}</span>}
-                                </span>
-                                <Button size="sm" variant="ghost" icon={<Trash2 className="size-4" />} aria-label={t('admin.actions.remove')} onClick={() => setChosen(chosen.filter((other) => other.value !== option.value))} />
-                            </div>
-                        ))}
-                    </div>
+                <div className="relative">
+                    <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
+                    <Input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('admin.table.search')} className="ps-9" />
+                </div>
+                {invoices.length > 0 && (
+                    <label className="flex cursor-pointer items-center gap-2.5 px-1 text-sm text-muted">
+                        <input type="checkbox" className="size-4 rounded border-line-strong accent-[var(--color-accent)]" checked={allShownChosen} onChange={toggleAll} />
+                        {key('select_all', { count: invoices.length })}
+                    </label>
                 )}
+                <div className="max-h-[55vh] divide-y divide-line overflow-y-auto rounded-xl border border-line">
+                    {isLoading ? (
+                        <div className="space-y-2 p-3">
+                            {Array.from({ length: 4 }).map((_, index) => (
+                                <div key={index} className="h-12 animate-pulse rounded-lg bg-subtle" />
+                            ))}
+                        </div>
+                    ) : invoices.length === 0 ? (
+                        <p className="px-4 py-10 text-center text-sm text-muted">{key('none')}</p>
+                    ) : (
+                        invoices.map((invoice) => {
+                            const isChosen = Boolean(chosen[String(invoice.value)]);
+                            return (
+                                <label key={invoice.value} className={cn('flex cursor-pointer items-center gap-3 px-3.5 py-3 transition-colors hover:bg-hover', isChosen && 'bg-accent-soft/40')}>
+                                    <input type="checkbox" className="size-4 shrink-0 rounded border-line-strong accent-[var(--color-accent)]" checked={isChosen} onChange={() => toggle(invoice)} />
+                                    <span className="min-w-0 flex-1">
+                                        <span className="block truncate text-sm font-medium">{invoice.label}</span>
+                                        <span className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted">
+                                            {invoice.supplier && <span className="truncate">{invoice.supplier}</span>}
+                                            {invoice.date && <span dir="ltr">{date(invoice.date)}</span>}
+                                        </span>
+                                    </span>
+                                    <span className="shrink-0 text-end text-xs tabular-nums">
+                                        <span dir="ltr" className="block font-semibold text-info">
+                                            {number(invoice.cbm, 3)} CBM
+                                        </span>
+                                        <span dir="ltr" className="block text-muted">
+                                            {number(invoice.amount)} ¥
+                                        </span>
+                                    </span>
+                                </label>
+                            );
+                        })
+                    )}
+                </div>
             </div>
         </Modal>
     );

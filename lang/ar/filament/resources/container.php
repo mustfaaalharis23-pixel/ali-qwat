@@ -56,6 +56,13 @@ return [
         ],
     ],
 
+    'add_invoices' => [
+        'select_all' => 'اختيار الكل (:count فاتورة)',
+        'none' => 'ماكو فواتير شراء برا الحاويات.',
+        'chosen' => 'مختارة :count · :cbm CBM',
+        'add' => 'إضافة :count',
+    ],
+
     'widgets' => [
         'totals' => [
             'total_cbm' => 'CBM الكلي',
