@@ -122,6 +122,7 @@ return [
         'transfer_rate_out_of_the_market' => '所填美元得出的汇率为每 100 美元 :rate 千第纳尔，汇率必须在 :min 到 :max 之间。请确认填写的是美元而不是第纳尔。',
         'must_be_whole' => ':attribute 必须是整数：没有半包，也没有半副。',
         'split_needs_an_open_purchase_invoice' => '只有未确认、未删除且不在集装箱中的采购单才能拆分。',
+        'invoice_left_china' => '采购单“:name”的状态为“:stage”，货物已离开中国，不能整单或部分加入集装箱。',
         'split_line_not_on_the_invoice' => '此明细行不在该单据上。',
         'split_cartons_out_of_range' => '箱数必须在 0 到该明细行的箱数之间。',
         'split_needs_some_cartons' => '请选择要进入集装箱的箱数。',

@@ -122,6 +122,7 @@ return [
         'transfer_rate_out_of_the_market' => 'These dollars make a rate of :rate thousand dinars for 100 dollars, and the rate must be between :min and :max. Make sure you typed dollars, not dinars.',
         'must_be_whole' => 'The :attribute must be a whole number: there is no half a packet and no half a piece.',
         'split_needs_an_open_purchase_invoice' => 'Only a purchase invoice that is not confirmed, not deleted, and not in a container can be split.',
+        'invoice_left_china' => 'The invoice ":name" is ":stage": its goods have left China, so it cannot go into a container, whole or in part.',
         'split_line_not_on_the_invoice' => 'This line is not on the invoice.',
         'split_cartons_out_of_range' => 'The cartons must be between zero and the cartons of the line.',
         'split_needs_some_cartons' => 'Choose the cartons that go to the container.',

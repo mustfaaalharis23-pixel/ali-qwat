@@ -63,6 +63,7 @@ return [
         'none' => 'No purchase invoices outside the containers.',
         'chosen' => ':count chosen',
         'add' => 'Add :count',
+        'left_china' => 'Cannot be added: it is ":stage", so its goods have left China.',
     ],
 
     'widgets' => [

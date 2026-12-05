@@ -2,12 +2,14 @@
 
 namespace Tests\Feature\Admin\Purchases;
 
+use App\Enums\InvoiceStage;
 use App\Models\Container;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class ContainerApiTest extends TestCase
@@ -102,6 +104,66 @@ class ContainerApiTest extends TestCase
 
         $this->assertSame(1, $container->invoices()->count());
         $this->assertEqualsWithDelta(3, $line->fresh()->boxes_count, 0.001);
+    }
+
+    /**
+     * EN: In both add windows an invoice on the way or received in Iraq is listed after the ones still in China, with the reason it
+     *     cannot be added (its stage); one still in China has no reason.
+     * AR: بالنافذتين الفاتورة اللي بالطريق أو مستلمة بالعراق تطلع بعد اللي بعدها بالصين، ويمها سبب إنها ما تنضاف (حالتها)،
+     *     واللي بعدها بالصين ما عليها سبب.
+     */
+    public function test_invoices_that_left_china_are_listed_with_the_reason(): void
+    {
+        $container = Container::factory()->create();
+        $onTheWay = $this->invoiceAtStage(InvoiceStage::OnTheWay);
+        $inTheWarehouse = $this->invoiceAtStage(InvoiceStage::ReceivedAtWarehouse);
+        $this->actingAs($this->userWith('container.view', 'container.update'));
+
+        foreach (['invoice-options', 'splittable'] as $list) {
+            $invoices = $this->getJson("/admin-api/containers/{$container->id}/{$list}")->assertOk()->json('data');
+
+            $this->assertSame([$inTheWarehouse->id, $onTheWay->id], array_column($invoices, 'value'));
+            $this->assertNull($invoices[0]['blocked_reason']);
+            $this->assertStringContainsString(InvoiceStage::OnTheWay->getLabel(), $invoices[1]['blocked_reason']);
+        }
+    }
+
+    /**
+     * EN: An invoice on the way or received in Iraq is refused by the container, whole or in part, and stays out of it.
+     * AR: الفاتورة اللي بالطريق أو مستلمة بالعراق الكونتينر يرفضها، كاملة أو جزء منها، وتبقى برّاه.
+     */
+    #[DataProvider('stagesOutOfChina')]
+    public function test_an_invoice_that_left_china_is_refused(InvoiceStage $stage): void
+    {
+        $container = Container::factory()->create();
+        $invoice = $this->invoiceAtStage($stage);
+        $line = $invoice->items()->sole();
+        $this->actingAs($this->userWith('container.view', 'container.update'));
+
+        $this->postJson("/admin-api/containers/{$container->id}/invoices", ['ids' => [$invoice->id]])->assertJsonValidationErrors('ids');
+        $this->postJson("/admin-api/containers/{$container->id}/split", ['invoice_id' => $invoice->id, 'cartons' => [$line->id => 1]])->assertJsonValidationErrors('invoice');
+
+        $this->assertNull($invoice->fresh()->container_id);
+        $this->assertSame(0, $container->invoices()->count());
+    }
+
+    /**
+     * @return array<string, array{InvoiceStage}>
+     */
+    public static function stagesOutOfChina(): array
+    {
+        return [
+            'on the way' => [InvoiceStage::OnTheWay],
+            'received in Iraq' => [InvoiceStage::Received],
+        ];
+    }
+
+    private function invoiceAtStage(InvoiceStage $stage): Invoice
+    {
+        $invoice = $this->invoiceWithCartons(4);
+        $invoice->forceFill(['stage' => $stage])->save();
+
+        return $invoice;
     }
 
     /**

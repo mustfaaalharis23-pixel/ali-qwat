@@ -19,6 +19,21 @@ enum InvoiceStage: string implements HasColor, HasLabel
     case Received = 'received';
 
     /**
+     * The stages of goods that have left China: on the way, then received in Iraq. An invoice at one of them goes into no container.
+     *
+     * @return list<self>
+     */
+    public static function leftChina(): array
+    {
+        return [self::OnTheWay, self::Received];
+    }
+
+    public function hasLeftChina(): bool
+    {
+        return in_array($this, self::leftChina(), true);
+    }
+
+    /**
      * The stage after this one, or null when this is the last stage.
      */
     public function next(): ?self

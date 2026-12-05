@@ -243,6 +243,17 @@ class Invoice extends BaseModel
     }
 
     /**
+     * The invoices whose goods are still in China (or of no stage), so they can still go into a container, whole or in part.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function stillInChina(Builder $query): void
+    {
+        $query->where(fn (Builder $query) => $query->whereNull('stage')->orWhereNotIn('stage', InvoiceStage::leftChina()));
+    }
+
+    /**
      * The general expenses: the expenses without the purchase invoices and without the transfers to China,
      * which only move money to the yuan box.
      *

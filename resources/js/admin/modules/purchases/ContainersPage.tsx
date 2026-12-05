@@ -273,29 +273,40 @@ interface ContainerInvoice {
     status: EnumValue | null;
 }
 
-/** A purchase invoice in no container, as the add window lists it. */
+/** A purchase invoice in no container, as the add window lists it; blocked_reason says why it cannot be chosen (its goods left China). */
 interface InvoiceChoice extends SearchOption {
     supplier: string | null;
     date: string | null;
     amount: number;
+    blocked_reason: string | null;
 }
 
-/** One purchase invoice in an add window's list: ticked (many) or chosen (one), with its supplier, date, and amount. */
+/**
+ * One purchase invoice in an add window's list: ticked (many) or chosen (one), with its supplier, date, and amount.
+ * One that cannot be added is shown dimmed, cannot be ticked, and says why.
+ */
 function InvoiceChoiceRow({ invoice, selected, multiple, onToggle }: { invoice: InvoiceChoice; selected: boolean; multiple: boolean; onToggle: () => void }) {
+    const blocked = invoice.blocked_reason !== null;
     return (
-        <label className={cn('flex cursor-pointer items-center gap-3 px-3.5 py-3 transition-colors hover:bg-hover', selected && 'bg-accent-soft/40')}>
+        <label className={cn('flex items-center gap-3 px-3.5 py-3 transition-colors', blocked ? 'cursor-not-allowed bg-subtle/50' : 'cursor-pointer hover:bg-hover', selected && 'bg-accent-soft/40')}>
             <input
                 type={multiple ? 'checkbox' : 'radio'}
-                className="size-4 shrink-0 rounded border-line-strong accent-[var(--color-accent)]"
+                className="size-4 shrink-0 rounded border-line-strong accent-[var(--color-accent)] disabled:opacity-40"
                 checked={selected}
+                disabled={blocked}
                 onChange={onToggle}
             />
             <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">{invoice.label}</span>
+                <span className={cn('block truncate text-sm font-medium', blocked && 'text-muted')}>{invoice.label}</span>
                 <span className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted">
                     {invoice.supplier && <span className="truncate">{invoice.supplier}</span>}
                     {invoice.date && <span dir="ltr">{date(invoice.date)}</span>}
                 </span>
+                {blocked && (
+                    <Badge tone="warning" icon={<TriangleAlert className="size-3" />} className="mt-1.5">
+                        {invoice.blocked_reason}
+                    </Badge>
+                )}
             </span>
             <span dir="ltr" className="shrink-0 text-xs text-muted tabular-nums">
                 {number(invoice.amount)} ¥
@@ -345,8 +356,10 @@ function AddInvoicesDialog({ containerId, onClose }: { containerId: number; onCl
         placeholderData: keepPreviousData,
     });
     const invoices = data?.data ?? [];
+    /** The listed invoices that can be added: the ones whose goods left China are shown but not ticked. */
+    const addable = invoices.filter((invoice) => invoice.blocked_reason === null);
     const chosenList = Object.values(chosen);
-    const allShownChosen = invoices.length > 0 && invoices.every((invoice) => chosen[String(invoice.value)]);
+    const allShownChosen = addable.length > 0 && addable.every((invoice) => chosen[String(invoice.value)]);
 
     const toggle = (invoice: InvoiceChoice) =>
         setChosen((current) => {
@@ -358,7 +371,7 @@ function AddInvoicesDialog({ containerId, onClose }: { containerId: number; onCl
     const toggleAll = () =>
         setChosen((current) => {
             const next = { ...current };
-            invoices.forEach((invoice) => {
+            addable.forEach((invoice) => {
                 if (allShownChosen) delete next[String(invoice.value)];
                 else next[String(invoice.value)] = invoice;
             });
@@ -394,10 +407,10 @@ function AddInvoicesDialog({ containerId, onClose }: { containerId: number; onCl
                     <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
                     <Input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('admin.table.search')} className="ps-9" />
                 </div>
-                {invoices.length > 0 && (
+                {addable.length > 0 && (
                     <label className="flex cursor-pointer items-center gap-2.5 px-1 text-sm text-muted">
                         <input type="checkbox" className="size-4 rounded border-line-strong accent-[var(--color-accent)]" checked={allShownChosen} onChange={toggleAll} />
-                        {key('select_all', { count: invoices.length })}
+                        {key('select_all', { count: addable.length })}
                     </label>
                 )}
                 <InvoiceChoiceList loading={isLoading} empty={key('none')}>
@@ -514,7 +527,7 @@ function AddPartDialog({ containerId, onClose }: { containerId: number; onClose:
                         </div>
                         <InvoiceChoiceList loading={isLoading} empty={key('none')}>
                             {shown.map((invoice) => (
-                                <InvoiceChoiceRow key={invoice.value} invoice={invoice} selected={false} multiple={false} onToggle={() => choose(Number(invoice.value))} />
+                                <InvoiceChoiceRow key={invoice.value} invoice={invoice} selected={false} multiple={false} onToggle={() => invoice.blocked_reason === null && choose(Number(invoice.value))} />
                             ))}
                         </InvoiceChoiceList>
                     </div>

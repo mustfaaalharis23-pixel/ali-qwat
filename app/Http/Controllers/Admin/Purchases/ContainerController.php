@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin\Purchases;
 
+use App\Enums\InvoiceStage;
 use App\Enums\InvoiceStatus;
 use App\Http\Controllers\Admin\Concerns\ListsRecords;
 use App\Http\Controllers\Controller;
@@ -23,6 +24,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The containers: their numbers, their own price of one CBM (a note only), and their dates. A container's page shows its CBM and
@@ -179,8 +181,8 @@ class ContainerController extends Controller
     }
 
     /**
-     * The purchase invoices in no container, for the add dialog, searched by name or number, newest first,
-     * each with its supplier, date, and amount so the user can tell them apart and choose many at once.
+     * The purchase invoices in no container, for the add dialog, searched by name or number: the ones still in China first, then those
+     * that left it (listed with the reason they cannot be added), each newest first, with its supplier, date, and amount.
      */
     public function invoiceOptions(Request $request, int $container): JsonResponse
     {
@@ -188,7 +190,7 @@ class ContainerController extends Controller
         Gate::authorize('view', $record);
 
         $term = trim((string) $request->query('search', ''));
-        $query = Invoice::query()->purchases()->whereNull('container_id')->with(['supplier' => fn ($query) => $query->withTrashed()])->orderByDesc('date')->orderByDesc('id');
+        $query = $this->stillInChinaFirst(Invoice::query()->purchases()->whereNull('container_id'))->with(['supplier' => fn ($query) => $query->withTrashed()])->orderByDesc('date')->orderByDesc('id');
 
         if ($term !== '') {
             $query->where(fn (Builder $query) => $query->whereLike('name', "%{$term}%", caseSensitive: false)
@@ -200,6 +202,7 @@ class ContainerController extends Controller
 
     /**
      * Puts the chosen invoices that are in no container into this one. Each is saved, so its price of one CBM is locked.
+     * An invoice whose goods left China (on the way, or received in Iraq) is refused, and then none of them is added.
      */
     public function addInvoices(Request $request, int $container): JsonResponse
     {
@@ -207,9 +210,15 @@ class ContainerController extends Controller
         abort_unless($this->canChangeInvoices($record), 403);
 
         $ids = $request->validate(['ids' => ['required', 'array', 'min:1'], 'ids.*' => ['integer']])['ids'];
+        $invoices = Invoice::query()->purchases()->whereNull('container_id')->whereKey($ids)->get();
 
-        DB::transaction(fn () => Invoice::query()->purchases()->whereNull('container_id')->whereKey($ids)->get()
-            ->each(fn (Invoice $invoice) => $invoice->container()->associate($record)->save()));
+        if ($leftChina = $invoices->first(fn (Invoice $invoice): bool => (bool) $invoice->stage?->hasLeftChina())) {
+            throw ValidationException::withMessages([
+                'ids' => __('invoices.validation.invoice_left_china', ['name' => $leftChina->name, 'stage' => $leftChina->stage->getLabel()]),
+            ]);
+        }
+
+        DB::transaction(fn () => $invoices->each(fn (Invoice $invoice) => $invoice->container()->associate($record)->save()));
 
         return response()->json(['message' => __('admin/purchases.containers.invoices_added')]);
     }
@@ -231,15 +240,17 @@ class ContainerController extends Controller
     }
 
     /**
-     * The purchase invoices that can be split into this container: in no container and not confirmed yet, newest first,
-     * each with its supplier, date, and amount, as the add dialog lists them.
+     * The purchase invoices in no container and not confirmed yet, for the split window: the ones still in China first, then those
+     * that left it (listed with the reason they cannot be split), each newest first, as the add dialog lists them.
      */
     public function splittable(int $container): JsonResponse
     {
         $record = Container::query()->findOrFail($container);
         abort_unless($this->canChangeInvoices($record), 403);
 
-        return response()->json(['data' => $this->splittableQuery()->with(['supplier' => fn ($query) => $query->withTrashed()])->orderByDesc('date')->orderByDesc('id')->get()
+        $open = Invoice::query()->purchases()->whereNull('container_id')->where('status', '!=', InvoiceStatus::Confirmed);
+
+        return response()->json(['data' => $this->stillInChinaFirst($open)->with(['supplier' => fn ($query) => $query->withTrashed()])->orderByDesc('date')->orderByDesc('id')->get()
             ->map(fn (Invoice $invoice): array => $this->listedOption($invoice))->values()]);
     }
 
@@ -301,13 +312,26 @@ class ContainerController extends Controller
     }
 
     /**
-     * The purchase invoices in no container and not confirmed yet.
+     * The purchase invoices in no container, not confirmed yet, and still in China.
      *
      * @return Builder<Invoice>
      */
     private function splittableQuery(): Builder
     {
-        return Invoice::query()->purchases()->whereNull('container_id')->where('status', '!=', InvoiceStatus::Confirmed);
+        return Invoice::query()->purchases()->whereNull('container_id')->where('status', '!=', InvoiceStatus::Confirmed)->stillInChina();
+    }
+
+    /**
+     * Orders the invoices still in China (or of no stage) before those that left it, which the add windows list but cannot take.
+     *
+     * @param  Builder<Invoice>  $query
+     * @return Builder<Invoice>
+     */
+    private function stillInChinaFirst(Builder $query): Builder
+    {
+        $leftChina = array_map(fn (InvoiceStage $stage): string => $stage->value, InvoiceStage::leftChina());
+
+        return $query->orderByRaw('CASE WHEN stage IN ('.implode(', ', array_fill(0, count($leftChina), '?')).') THEN 1 ELSE 0 END', $leftChina);
     }
 
     /**
@@ -323,9 +347,10 @@ class ContainerController extends Controller
     }
 
     /**
-     * An invoice as the add dialogs list it: the option, with its supplier, date, and amount, so invoices can be told apart.
+     * An invoice as the add dialogs list it: the option, with its supplier, date, and amount, so invoices can be told apart,
+     * and why it cannot be chosen when its goods left China (on the way, or received in Iraq).
      *
-     * @return array{value: int, label: string, description: ?string, supplier: ?string, date: ?string, amount: float}
+     * @return array{value: int, label: string, description: ?string, supplier: ?string, date: ?string, amount: float, blocked_reason: ?string}
      */
     private function listedOption(Invoice $invoice): array
     {
@@ -334,6 +359,9 @@ class ContainerController extends Controller
             'supplier' => $invoice->supplier?->name_ar,
             'date' => $invoice->date?->toDateString(),
             'amount' => (float) $invoice->amount,
+            'blocked_reason' => $invoice->stage?->hasLeftChina()
+                ? __('filament/resources/container.add_invoices.left_china', ['stage' => $invoice->stage->getLabel()])
+                : null,
         ];
     }
 

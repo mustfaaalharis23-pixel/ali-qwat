@@ -192,7 +192,7 @@ class SplitPurchaseInvoice
 
     /**
      * Only a purchase invoice that is not deleted, not confirmed (its goods are not in the warehouse yet),
-     * and not already in a container is split.
+     * not already in a container, and still in China (not on the way nor received in Iraq) is split.
      *
      * @throws ValidationException
      */
@@ -204,6 +204,12 @@ class SplitPurchaseInvoice
             || $invoice->container_id !== null) {
             throw ValidationException::withMessages([
                 'invoice' => __('invoices.validation.split_needs_an_open_purchase_invoice'),
+            ]);
+        }
+
+        if ($invoice->stage?->hasLeftChina()) {
+            throw ValidationException::withMessages([
+                'invoice' => __('invoices.validation.invoice_left_china', ['name' => $invoice->name, 'stage' => $invoice->stage->getLabel()]),
             ]);
         }
     }

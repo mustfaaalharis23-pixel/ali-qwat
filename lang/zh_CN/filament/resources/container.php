@@ -63,6 +63,7 @@ return [
         'none' => '没有未装柜的采购单。',
         'chosen' => '已选 :count',
         'add' => '添加 :count',
+        'left_china' => '不能加入：状态为“:stage”，货物已离开中国。',
     ],
 
     'widgets' => [

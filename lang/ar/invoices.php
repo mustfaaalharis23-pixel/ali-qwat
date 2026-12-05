@@ -122,6 +122,7 @@ return [
         'transfer_rate_out_of_the_market' => 'الدولار المكتوب يطلّع سعر :rate ألف دينار للـ 100 دولار، والسعر لازم يكون بين :min و:max. تأكد إنك كتبت الدولار مو الدينار.',
         'must_be_whole' => ':attribute لازم يكون عدد صحيح، ما بيه نص باكيت ولا نص قطعة.',
         'split_needs_an_open_purchase_invoice' => 'بس فاتورة الشراء اللي مو مؤكدة ومو محذوفة ومو بحاوية تنقسم.',
+        'invoice_left_china' => 'الفاتورة ":name" حالتها ":stage"، يعني طلعت من الصين، فما تنضاف لحاوية ولا ينضاف جزء منها.',
         'split_line_not_on_the_invoice' => 'هذا البند مو من الفاتورة.',
         'split_cartons_out_of_range' => 'الكراتين لازم تكون بين صفر وكراتين البند.',
         'split_needs_some_cartons' => 'اختار الكراتين اللي تروح للحاوية.',
