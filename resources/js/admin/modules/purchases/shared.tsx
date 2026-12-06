@@ -6,7 +6,7 @@ import { FileText, Paperclip, Upload, X } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { cn, number } from '../../lib/format';
 import { useT } from '../../lib/i18n';
-import { Badge, Button, buttonClass, Card, CardHeader, Skeleton, toast, toneOf, type Tone } from '../../components/ui';
+import { Badge, Button, buttonClass, Card, CardHeader, Input, MoneyInput, Skeleton, toast, toneOf, type Tone } from '../../components/ui';
 import type { Abilities } from '../../components/RecordActions';
 import { useImageEditor } from '../../components/ImageEditor';
 
@@ -37,6 +37,8 @@ export interface PurchaseInvoiceRow {
     amount: number;
     paid_amount: number;
     remaining: number;
+    /** The rate the invoice was bought at; it stays when the rate is fixed on receiving the goods in Iraq. */
+    initial_exchange_rate: number | null;
     status: EnumValue | null;
     stage: EnumValue | null;
     awaited_confirmation: EnumValue | null;
@@ -44,7 +46,7 @@ export interface PurchaseInvoiceRow {
     deleted_at: string | null;
     print_url: string;
     label_url: string;
-    can: Abilities & { advance_stage: boolean; next_stage: EnumValue | null; confirm: boolean; revert_confirmation: boolean };
+    can: Abilities & { advance_stage: boolean; next_stage: EnumValue | null; confirm: boolean; revert_confirmation: boolean; fix_exchange_rate: boolean };
 }
 
 /** Money of the suppliers is in Chinese yuan. */
@@ -53,6 +55,22 @@ export const dollars = (value: number | string | null | undefined, decimals = 2)
 /** The dinars stay in the system and are hidden from the screens. Turn this on to show them again. */
 export const SHOW_DINARS: boolean = false;
 export const dinars = (value: number | string | null | undefined) => (value === null || value === undefined || value === '' ? '—' : `${number(value, 0)} IQD`);
+
+/** A number field with a unit before or after it; a money field (thousands separators, two decimals) when money is set. */
+export function UnitInput({ value, onChange, prefix, suffix, disabled, invalid, id, autoFocus, money = false }: { value: string; onChange: (value: string) => void; prefix?: string; suffix?: string; disabled?: boolean; invalid?: boolean; id?: string; autoFocus?: boolean; money?: boolean }) {
+    const className = cn('min-w-0 flex-1', prefix && 'rounded-s-none', suffix && 'rounded-e-none');
+    return (
+        <div className="flex items-stretch" dir="ltr">
+            {prefix && <span className="flex items-center rounded-s-lg border border-e-0 border-line bg-subtle px-2.5 text-xs whitespace-nowrap text-muted">{prefix}</span>}
+            {money ? (
+                <MoneyInput id={id} autoFocus={autoFocus} value={value} disabled={disabled} invalid={invalid} onChange={onChange} className={className} />
+            ) : (
+                <Input id={id} autoFocus={autoFocus} inputMode="decimal" value={value} disabled={disabled} invalid={invalid} onChange={(event) => onChange(event.target.value)} className={className} />
+            )}
+            {suffix && <span className="flex items-center rounded-e-lg border border-s-0 border-line bg-subtle px-2.5 text-xs whitespace-nowrap text-muted">{suffix}</span>}
+        </div>
+    );
+}
 
 /** A number typed in a field, or zero. */
 export const toNumber = (value: unknown): number => {

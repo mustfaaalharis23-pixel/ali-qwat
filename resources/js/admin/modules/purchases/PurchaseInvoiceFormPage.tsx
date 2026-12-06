@@ -35,11 +35,11 @@ import { useCreateAnother, useForm, useSave } from '../../lib/form';
 import { useT } from '../../lib/i18n';
 import { CreateAnotherButton } from '../../components/CreateAnotherButton';
 import { useSession } from '../../lib/session';
-import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DateInput, Field, Input, Modal, MoneyInput, PageSpinner, Textarea, toast, type Tone } from '../../components/ui';
+import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DateInput, Field, Input, Modal, PageSpinner, Textarea, toast, type Tone } from '../../components/ui';
 import { PageHeader } from '../../components/PageHeader';
 import { SearchSelect, type SearchOption } from '../../components/SearchSelect';
 import { QueryError } from '../../pages/NotFound';
-import { dinars, dollars, errorsUnder, SHOW_DINARS, Facts, FileField, toNumber, yuan, type EnumValue, type Fact } from './shared';
+import { dinars, dollars, errorsUnder, SHOW_DINARS, Facts, FileField, toNumber, UnitInput, yuan, type EnumValue, type Fact } from './shared';
 import { EntryChoice, ExcelImport, type ImportedLine } from './ExcelImport';
 import type { InlineCreateAbilities, PageAbilities, PurchaseInvoice } from './PurchaseInvoicePage';
 
@@ -225,22 +225,6 @@ function useLeftFact() {
         if (left < -0.0001) return fact(`${of}_over`, -left, 'danger', <CircleX className="size-3" />);
         return fact(`${of}_full`, null, 'success', <CircleCheck className="size-3" />);
     };
-}
-
-/** A number field with a unit before or after it; a money field (thousands separators, two decimals) when money is set. */
-function UnitInput({ value, onChange, prefix, suffix, disabled, invalid, id, autoFocus, money = false }: { value: string; onChange: (value: string) => void; prefix?: string; suffix?: string; disabled?: boolean; invalid?: boolean; id?: string; autoFocus?: boolean; money?: boolean }) {
-    const className = cn('min-w-0 flex-1', prefix && 'rounded-s-none', suffix && 'rounded-e-none');
-    return (
-        <div className="flex items-stretch" dir="ltr">
-            {prefix && <span className="flex items-center rounded-s-lg border border-e-0 border-line bg-subtle px-2.5 text-xs whitespace-nowrap text-muted">{prefix}</span>}
-            {money ? (
-                <MoneyInput id={id} autoFocus={autoFocus} value={value} disabled={disabled} invalid={invalid} onChange={onChange} className={className} />
-            ) : (
-                <Input id={id} autoFocus={autoFocus} inputMode="decimal" value={value} disabled={disabled} invalid={invalid} onChange={(event) => onChange(event.target.value)} className={className} />
-            )}
-            {suffix && <span className="flex items-center rounded-e-lg border border-s-0 border-line bg-subtle px-2.5 text-xs whitespace-nowrap text-muted">{suffix}</span>}
-        </div>
-    );
 }
 
 /**

@@ -5,6 +5,7 @@ namespace App\Http\Resources\Admin\Purchases;
 use App\Enums\Contracts\HasColor;
 use App\Enums\Contracts\HasLabel;
 use App\Enums\InvoiceConfirmation;
+use App\Enums\InvoiceStage;
 use App\Http\Controllers\Admin\Concerns\ListsRecords;
 use App\Models\Container;
 use App\Models\Invoice;
@@ -63,6 +64,7 @@ class PurchaseInvoiceResource extends JsonResource
             'amount' => (float) $this->amount,
             'paid_amount' => (float) $this->paid_amount,
             'remaining' => (float) $this->remaining,
+            'initial_exchange_rate' => $this->initial_exchange_rate,
             'status' => self::enum($this->status),
             'stage' => self::enum($this->stage),
             'awaited_confirmation' => self::enum($awaited),
@@ -75,6 +77,7 @@ class PurchaseInvoiceResource extends JsonResource
                 ...ListsRecords::abilitiesOf($this->resource),
                 'advance_stage' => ! $this->trashed() && $next !== null && $mayUpdate,
                 'next_stage' => self::enum($next),
+                'fix_exchange_rate' => ! $this->trashed() && $this->stage === InvoiceStage::Received && $this->exchange_rate_fixed_at === null && $mayUpdate,
                 'confirm' => $awaited !== null && Gate::allows($awaited->ability(), $this->resource),
                 'revert_confirmation' => $user?->is_super === true && ! $this->trashed() && $awaited !== InvoiceConfirmation::Importer,
             ],
@@ -95,6 +98,7 @@ class PurchaseInvoiceResource extends JsonResource
             'exchange_rate' => $this->exchange_rate,
             'exchange_rate_source' => self::enum($this->exchange_rate_source),
             'exchange_rate_source_url' => $this->exchange_rate_source?->url(),
+            'exchange_rate_fixed_at' => $this->exchange_rate_fixed_at?->toIso8601String(),
             'dinar_rate' => $this->dinar_rate,
             'dinars_per_dollar' => $this->dinarsPerDollar(),
             'cbm_price' => $this->cbm_price,

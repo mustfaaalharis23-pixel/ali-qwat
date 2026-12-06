@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRightCircle, BadgeCheck, Banknote, Calculator, Clock, Ellipsis, FileText, ListOrdered, Lock, Paperclip, Pencil, Plus, SwatchBook } from 'lucide-react';
+import { ArrowRightCircle, BadgeCheck, Banknote, Calculator, Clock, Ellipsis, FileText, ListOrdered, Lock, Paperclip, Pencil, Plus, SwatchBook, TriangleAlert } from 'lucide-react';
 import { api } from '../../lib/api';
 import { cn, date, dateTime, number } from '../../lib/format';
 import { useForm, useSave } from '../../lib/form';
@@ -49,6 +49,7 @@ export interface PurchaseInvoice extends PurchaseInvoiceRow {
     exchange_rate: number | null;
     exchange_rate_source: EnumValue | null;
     exchange_rate_source_url: string | null;
+    exchange_rate_fixed_at: string | null;
     dinar_rate: number | null;
     dinars_per_dollar: number | null;
     cbm_price: number | null;
@@ -523,7 +524,8 @@ export function PurchaseInvoicePage() {
     const invoice = data.data;
     const can = data.can;
     const field = (name: string) => t(`filament/resources/invoice.fields.${name}`);
-    const { advance: advanceItem, confirm: confirmItem } = actions.steps(invoice);
+    const { advance: advanceItem, fix: fixItem, confirm: confirmItem } = actions.steps(invoice);
+    const rateText = (rate: number | null) => (rate === null ? '—' : t('filament/resources/purchase_invoice.costs_below.rate', { rate: number(rate, 5) }));
     const moreItems = actions.more(invoice);
 
     return (
@@ -542,6 +544,11 @@ export function PurchaseInvoicePage() {
                         {!advanceItem.hidden && (
                             <Button variant="primary" icon={<ArrowRightCircle className="size-4" />} onClick={advanceItem.onSelect}>
                                 {advanceItem.label}
+                            </Button>
+                        )}
+                        {!fixItem.hidden && (
+                            <Button variant="primary" icon={<Lock className="size-4" />} onClick={fixItem.onSelect}>
+                                {fixItem.label}
                             </Button>
                         )}
                         {!confirmItem.hidden && (
@@ -672,6 +679,33 @@ export function PurchaseInvoicePage() {
                                 </div>
                             </div>
                         )}
+                        <div className="grid grid-cols-2 gap-4">
+                            <div>
+                                <p className="text-xs font-medium text-muted">{t('filament/resources/purchase_invoice.rates.initial')}</p>
+                                <p className="mt-1 text-sm tabular-nums">
+                                    <Ltr>{rateText(invoice.initial_exchange_rate)}</Ltr>
+                                </p>
+                            </div>
+                            <div>
+                                <p className="text-xs font-medium text-muted">{t('filament/resources/purchase_invoice.rates.fixed')}</p>
+                                {invoice.exchange_rate_fixed_at ? (
+                                    <>
+                                        <p className="mt-1 flex items-center gap-1.5 text-sm tabular-nums">
+                                            <Lock className="size-3.5 text-success" />
+                                            <Ltr>{rateText(invoice.exchange_rate)}</Ltr>
+                                        </p>
+                                        <p className="text-xs text-muted tabular-nums">{t('filament/resources/purchase_invoice.rates.fixed_on', { date: dateTime(invoice.exchange_rate_fixed_at) })}</p>
+                                    </>
+                                ) : invoice.can.fix_exchange_rate || invoice.stage?.value === 'received' ? (
+                                    <p className="mt-1 flex items-start gap-1.5 text-xs text-warning">
+                                        <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+                                        {t('filament/resources/purchase_invoice.rates.unfixed')}
+                                    </p>
+                                ) : (
+                                    <p className="mt-1 text-xs text-muted">{t('filament/resources/purchase_invoice.rates.not_fixed_yet')}</p>
+                                )}
+                            </div>
+                        </div>
                         {[
                             { label: field('importer_checker_id'), name: invoice.importer_checker, at: invoice.importer_confirmed_at },
                             { label: field('receiver_checker_id'), name: invoice.receiver_checker, at: invoice.receiver_confirmed_at },

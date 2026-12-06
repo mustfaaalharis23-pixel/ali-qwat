@@ -134,6 +134,8 @@ return [
         'merge_part_has_parts' => '已从该拆分部分中再拆分出其他部分，请先将它们合并回该部分。',
         'stage_cannot_advance' => '此单据没有下一个阶段。',
         'on_the_way_needs_container' => '该单据不在任何集装箱中，因此不能改为“:stage”。请先将其加入集装箱。',
+        'fixed_rate_needed' => '没有银行提供人民币汇率。请手动填写定价汇率后再收货。',
+        'rate_cannot_be_fixed' => '只有已在伊拉克收货且汇率尚未锁定的单据才能锁定汇率。',
         'initial_payment_cannot_change' => '首次付款不能修改。',
         'initial_payment_cannot_be_deleted' => '首次付款不能单独删除，只能随其单据一起删除。',
         'general_invoice_has_no_container' => '只有采购单才能放入集装箱。',

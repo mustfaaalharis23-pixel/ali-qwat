@@ -25,12 +25,14 @@ Route::prefix('purchase-invoices')->name('purchase-invoices.')->controller(Purch
     Route::get('color-set-options', [ColorSetController::class, 'options'])->name('color-set-options');
     Route::get('line-item/{description}', 'lineItem')->whereNumber('description')->name('line-item');
     Route::get('supplier-debt/{supplier}', 'supplierDebt')->whereNumber('supplier')->name('supplier-debt');
+    Route::get('bank-rate', 'bankRate')->name('bank-rate');
     Route::get('{invoice}', 'show')->whereNumber('invoice')->name('show');
     Route::put('{invoice}', 'update')->whereNumber('invoice')->name('update');
     Route::delete('{invoice}', 'destroy')->whereNumber('invoice')->name('destroy');
     Route::post('{invoice}/restore', 'restore')->whereNumber('invoice')->name('restore');
     Route::delete('{invoice}/force', 'forceDelete')->whereNumber('invoice')->name('force-delete');
     Route::post('{invoice}/advance-stage', 'advanceStage')->whereNumber('invoice')->name('advance-stage');
+    Route::post('{invoice}/fix-exchange-rate', 'fixExchangeRate')->whereNumber('invoice')->name('fix-exchange-rate');
     Route::post('{invoice}/confirm', 'confirm')->whereNumber('invoice')->name('confirm');
     Route::post('{invoice}/revert-confirmation', 'revertConfirmation')->whereNumber('invoice')->name('revert-confirmation');
     Route::get('{invoice}/payoffs', [PayoffController::class, 'index'])->whereNumber('invoice')->name('payoffs.index');

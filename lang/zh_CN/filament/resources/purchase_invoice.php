@@ -57,6 +57,13 @@ return [
         'out_of_range' => '这个数字不合理。请填写 100 美元等于多少千，例如 180（不是 1800）',
         'invalid' => '请填写 100 美元等于多少千第纳尔，范围 :min 到 :max。例如 180 表示 1 $ = 1,800 IQD',
     ],
+    'rates' => [
+        'initial' => '采购汇率',
+        'fixed' => '定价汇率',
+        'fixed_on' => '锁定于 :date',
+        'not_fixed_yet' => '在伊拉克收货时锁定，商品成本将按此汇率计算。',
+        'unfixed' => '已在伊拉克收货，但汇率尚未锁定。',
+    ],
     'color_entry' => [
         'label' => '颜色录入方式',
         'free' => '普通',
@@ -193,10 +200,18 @@ return [
             'label' => '推进到：:stage',
             'description' => '阶段只能向前推进，不能退回。',
             'done' => '采购单当前阶段：:stage',
+            'fixes_rate' => '货物已到伊拉克，此汇率为定价汇率：从现在起，商品成本和各笔付款的汇兑差额都按此汇率计算，采购时的汇率仍会保留。',
+            'fixed_rate' => '定价汇率',
+            'rate_hint' => ':source 今日汇率 · 采购汇率 :initial',
             'needs_container' => '该单据不在任何集装箱中，而货物只有装入集装箱才能改为“:stage”。请选择集装箱：单据将加入该集装箱并同时改为“:stage”。',
             'container' => '集装箱',
             'choose_container' => '请先选择集装箱。',
             'add_and_advance' => '加入集装箱并转移',
+        ],
+        'fix_exchange_rate' => [
+            'label' => '锁定汇率',
+            'description' => '该单据已在伊拉克收货，但当时银行未提供汇率，所以汇率尚未锁定。请现在锁定，商品成本将按此汇率计算。',
+            'done' => '汇率已锁定：1 $ = :rate ¥',
         ],
         'revert_confirmation' => [
             'label' => '撤回最近一次确认',
