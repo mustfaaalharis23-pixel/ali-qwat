@@ -6,10 +6,10 @@ import { api, ApiError } from '../../lib/api';
 import { number } from '../../lib/format';
 import { useSave } from '../../lib/form';
 import { useT } from '../../lib/i18n';
-import { ConfirmDialog, Field, MoneyInput, toast, type MenuItem } from '../../components/ui';
+import { ConfirmDialog, Field, MoneyInput, Spinner, toast, type MenuItem } from '../../components/ui';
 import { SearchSelect } from '../../components/SearchSelect';
 import { useRecordActions } from '../../components/RecordActions';
-import { UnitInput, yuan, type EnumValue, type PurchaseInvoiceRow } from './shared';
+import { RateDifference, toNumber, UnitInput, yuan, type EnumValue, type PurchaseInvoiceRow } from './shared';
 
 type Pending = { kind: 'advance' | 'fix' | 'confirm' | 'revert'; invoice: PurchaseInvoiceRow } | null;
 
@@ -173,7 +173,12 @@ export function useInvoiceActions(options: { onDeleted?: () => void } = {}) {
                 error={rateError}
                 required
                 hint={
-                    bank.isSuccess && bankRate === null ? (
+                    bank.isLoading ? (
+                        <span className="flex items-center gap-1.5">
+                            <Spinner className="size-3.5" />
+                            {t('filament/resources/purchase_invoice.actions.advance_stage.fetching_rate')}
+                        </span>
+                    ) : bank.isError || (bank.isSuccess && bankRate === null) ? (
                         <span className="flex items-start gap-1.5 text-warning">
                             <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
                             {t('filament/resources/purchase_invoice.notifications.exchange_rate_unavailable.body')}
@@ -194,7 +199,7 @@ export function useInvoiceActions(options: { onDeleted?: () => void } = {}) {
                         prefix="1 $ ="
                         suffix="¥"
                         value={shownRate}
-                        disabled={!bank.data?.can_change}
+                        disabled={bank.isLoading || (bank.isSuccess && !bank.data.can_change)}
                         invalid={Boolean(rateError)}
                         onChange={(value) => {
                             setRate(value);
@@ -203,6 +208,11 @@ export function useInvoiceActions(options: { onDeleted?: () => void } = {}) {
                     />
                 )}
             </Field>
+            {invoice && shownRate !== '' && (
+                <div className="mt-2">
+                    <RateDifference initial={initialRate} fixed={toNumber(shownRate)} amount={invoice.amount} />
+                </div>
+            )}
         </form>
     );
     const dialogs: ReactNode = (
@@ -252,7 +262,7 @@ export function useInvoiceActions(options: { onDeleted?: () => void } = {}) {
                 onClose={close}
                 tone="primary"
                 onConfirm={saveRate}
-                loading={advance.isPending || fix.isPending || bank.isLoading}
+                loading={advance.isPending || fix.isPending}
                 title={
                     pending?.kind === 'fix'
                         ? t('filament/resources/purchase_invoice.actions.fix_exchange_rate.label')

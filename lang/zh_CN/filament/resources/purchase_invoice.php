@@ -63,6 +63,8 @@ return [
         'fixed_on' => '锁定于 :date',
         'not_fixed_yet' => '在伊拉克收货时锁定，商品成本将按此汇率计算。',
         'unfixed' => '已在伊拉克收货，但汇率尚未锁定。',
+        'difference' => '与采购汇率的差额：每美元 :difference ¥',
+        'dollars' => '单据美元金额：按采购汇率 :before $，按定价汇率 :after $',
     ],
     'color_entry' => [
         'label' => '颜色录入方式',
@@ -202,6 +204,7 @@ return [
             'done' => '采购单当前阶段：:stage',
             'fixes_rate' => '货物已到伊拉克，此汇率为定价汇率：从现在起，商品成本和各笔付款的汇兑差额都按此汇率计算，采购时的汇率仍会保留。',
             'fixed_rate' => '定价汇率',
+            'fetching_rate' => '正在从银行获取汇率…',
             'rate_hint' => ':source 今日汇率 · 采购汇率 :initial',
             'needs_container' => '该单据不在任何集装箱中，而货物只有装入集装箱才能改为“:stage”。请选择集装箱：单据将加入该集装箱并同时改为“:stage”。',
             'container' => '集装箱',

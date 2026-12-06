@@ -63,6 +63,8 @@ return [
         'fixed_on' => 'Fixed on :date',
         'not_fixed_yet' => 'It is fixed when the goods are received in Iraq, and the item\'s cost is worked out at it.',
         'unfixed' => 'Received in Iraq without a fixed rate.',
+        'difference' => 'Difference from the start rate: :difference ¥ a dollar',
+        'dollars' => 'The invoice in dollars: :before $ at the start rate, :after $ at the fixed rate',
     ],
     'color_entry' => [
         'label' => 'Color entry',
@@ -202,6 +204,7 @@ return [
             'done' => 'The invoice is now: :stage',
             'fixes_rate' => 'The goods are in Iraq, so this is the fixed rate: the item\'s cost and the exchange difference of the payments are worked out at it from now on. The rate it was bought at stays saved.',
             'fixed_rate' => 'Fixed rate',
+            'fetching_rate' => 'Getting the exchange rate from the bank…',
             'rate_hint' => 'Today\'s rate of :source · bought at :initial',
             'needs_container' => 'The invoice is in no container, and goods go ":stage" only in a container. Choose the container: the invoice is added to it and goes ":stage" together.',
             'container' => 'Container',

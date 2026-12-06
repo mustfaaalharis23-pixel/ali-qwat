@@ -11,7 +11,7 @@ import { DataTable } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { useRecordActions, type Abilities } from '../../components/RecordActions';
 import { QueryError } from '../../pages/NotFound';
-import { dinars, dollars, EnumBadge, SHOW_DINARS, FileField, RouteButton, SplitBadge, yuan, type EnumValue, type PurchaseInvoiceRow } from './shared';
+import { dinars, dollars, EnumBadge, SHOW_DINARS, FileField, RateDifference, RouteButton, SplitBadge, yuan, type EnumValue, type PurchaseInvoiceRow } from './shared';
 import { useInvoiceActions } from './invoiceActions';
 import { AuditsSection } from '../system/AuditsPanel';
 
@@ -706,6 +706,7 @@ export function PurchaseInvoicePage() {
                                 )}
                             </div>
                         </div>
+                        {invoice.exchange_rate_fixed_at && <RateDifference initial={invoice.initial_exchange_rate} fixed={invoice.exchange_rate} amount={invoice.amount} />}
                         {[
                             { label: field('importer_checker_id'), name: invoice.importer_checker, at: invoice.importer_confirmed_at },
                             { label: field('receiver_checker_id'), name: invoice.receiver_checker, at: invoice.receiver_confirmed_at },

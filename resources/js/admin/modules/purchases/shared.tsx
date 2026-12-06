@@ -56,6 +56,23 @@ export const dollars = (value: number | string | null | undefined, decimals = 2)
 export const SHOW_DINARS: boolean = false;
 export const dinars = (value: number | string | null | undefined) => (value === null || value === undefined || value === '' ? '—' : `${number(value, 0)} IQD`);
 
+/**
+ * How far the fixed rate is from the rate the invoice was bought at, and the invoice's dollars at each. More yuan in a dollar
+ * makes the goods cheaper in dollars (green), fewer makes them dearer (red).
+ */
+export function RateDifference({ initial, fixed, amount }: { initial: number | null; fixed: number | null; amount: number }) {
+    const t = useT();
+    if (initial === null || initial <= 0 || fixed === null || !(fixed > 0)) return null;
+    const difference = fixed - initial;
+    const isolate = (text: string) => `\u2066${text}\u2069`;
+    return (
+        <span className={cn('block text-xs', difference === 0 ? 'text-muted' : difference > 0 ? 'text-success' : 'text-danger')}>
+            <span className="block">{t('filament/resources/purchase_invoice.rates.difference', { difference: isolate(`${difference > 0 ? '+' : ''}${number(difference, 5)}`) })}</span>
+            <span className="block">{t('filament/resources/purchase_invoice.rates.dollars', { before: isolate(number(amount / initial)), after: isolate(number(amount / fixed)) })}</span>
+        </span>
+    );
+}
+
 /** A number field with a unit before or after it; a money field (thousands separators, two decimals) when money is set. */
 export function UnitInput({ value, onChange, prefix, suffix, disabled, invalid, id, autoFocus, money = false }: { value: string; onChange: (value: string) => void; prefix?: string; suffix?: string; disabled?: boolean; invalid?: boolean; id?: string; autoFocus?: boolean; money?: boolean }) {
     const className = cn('min-w-0 flex-1', prefix && 'rounded-s-none', suffix && 'rounded-e-none');
