@@ -53,6 +53,8 @@ export function ContainersPage() {
     const navigate = useNavigate();
     const actions = useRecordActions<Container>('/containers', { label: (container) => container.name });
     const bulk = useBulk('/containers');
+    /** The add window opened from the list for the one ticked container. */
+    const [adding, setAdding] = useState<{ kind: 'add' | 'part'; containerId: number } | null>(null);
 
     return (
         <>
@@ -89,18 +91,34 @@ export function ContainersPage() {
                 rowHref={(container) => `/containers/${container.id}`}
                 rowActions={(container) => actions.items(container, { edit: () => navigate(`/containers/${container.id}/edit`) })}
                 selectable
-                bulkActions={(selected, clear) => (
-                    <>
-                        <Button size="sm" variant="danger" icon={<Trash2 className="size-4" />} onClick={() => bulk(selected, 'delete', clear)}>
-                            {t('admin.actions.delete')}
-                        </Button>
-                        <Button size="sm" icon={<RotateCcw className="size-4" />} onClick={() => bulk(selected, 'restore', clear)}>
-                            {t('admin.actions.restore')}
-                        </Button>
-                    </>
-                )}
+                bulkActions={(selected, clear, rows) => {
+                    // Invoices are added to one container at a time: the two add windows show only for a single ticked container.
+                    const only = selected.length === 1 && rows.length === 1 && rows[0].can.change_invoices ? rows[0] : null;
+                    return (
+                        <>
+                            {only && (
+                                <>
+                                    <Button size="sm" variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding({ kind: 'add', containerId: only.id })}>
+                                        {t('filament/resources/container.actions.add_invoices')}
+                                    </Button>
+                                    <Button size="sm" icon={<Scissors className="size-4" />} onClick={() => setAdding({ kind: 'part', containerId: only.id })}>
+                                        {t('filament/resources/container.actions.add_part_of_invoice.label')}
+                                    </Button>
+                                </>
+                            )}
+                            <Button size="sm" variant="danger" icon={<Trash2 className="size-4" />} onClick={() => bulk(selected, 'delete', clear)}>
+                                {t('admin.actions.delete')}
+                            </Button>
+                            <Button size="sm" icon={<RotateCcw className="size-4" />} onClick={() => bulk(selected, 'restore', clear)}>
+                                {t('admin.actions.restore')}
+                            </Button>
+                        </>
+                    );
+                }}
             />
             {actions.dialogs}
+            {adding?.kind === 'add' && <AddInvoicesDialog containerId={adding.containerId} onClose={() => setAdding(null)} />}
+            {adding?.kind === 'part' && <AddPartDialog containerId={adding.containerId} onClose={() => setAdding(null)} />}
         </>
     );
 }

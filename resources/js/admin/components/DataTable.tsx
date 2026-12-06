@@ -60,7 +60,8 @@ interface DataTableProps<T> {
     selectable?: boolean;
     /** Menu entries for the currently selected rows. Providing entries enables selection by default. */
     selectionActions?: (selection: TableSelection<T>) => MenuItem[];
-    bulkActions?: (selected: (string | number)[], clear: () => void) => ReactNode;
+    /** Buttons for the ticked rows: their keys, and the ticked rows of the page shown, such as to act on a single one. */
+    bulkActions?: (selected: (string | number)[], clear: () => void, rows: T[]) => ReactNode;
     rowClassName?: (row: T) => string | undefined;
     /** Adds a cards view, the default one: this image on top, the first card column as the title, and the others under it. */
     cardImage?: (row: T) => ReactNode;
@@ -346,7 +347,7 @@ export function DataTable<T extends { id?: number | string }>({
                         </Button>
                     )}
                     <div className="ms-auto flex flex-wrap items-center gap-2">
-                        {selectable && selected.length > 0 && bulkActions?.(selected, () => setSelected([]))}
+                        {selectable && selected.length > 0 && bulkActions?.(selected, () => setSelected([]), rows.filter((row) => selected.includes(rowKey(row))))}
                         {hasSelectionActions && (
                             <div className="flex items-center gap-2">
                                 <span className="text-xs text-muted" role="status">{t('admin.table.selected', { count: selectedRows.length })}</span>
