@@ -193,6 +193,10 @@ return [
             'label' => 'Move to: :stage',
             'description' => 'The stage only moves forward; it cannot be moved back.',
             'done' => 'The invoice is now: :stage',
+            'needs_container' => 'The invoice is in no container, and goods go ":stage" only in a container. Choose the container: the invoice is added to it and goes ":stage" together.',
+            'container' => 'Container',
+            'choose_container' => 'Choose the container first.',
+            'add_and_advance' => 'Add to the container and move',
         ],
         'revert_confirmation' => [
             'label' => 'Take back the last confirmation',

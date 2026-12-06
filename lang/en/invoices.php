@@ -133,6 +133,7 @@ return [
         'merge_statuses_differ' => 'The part and its original have different statuses, so merging them would change the confirmation of the goods.',
         'merge_part_has_parts' => 'Parts were split off this part, so merge them back into it first.',
         'stage_cannot_advance' => 'This invoice has no next stage.',
+        'on_the_way_needs_container' => 'The invoice is in no container, so it cannot go ":stage". Add it to a container first.',
         'initial_payment_cannot_change' => 'The initial payment cannot be changed.',
         'initial_payment_cannot_be_deleted' => 'The initial payment cannot be deleted on its own; it goes only with its invoice.',
         'general_invoice_has_no_container' => 'Only a purchase invoice can be in a container.',

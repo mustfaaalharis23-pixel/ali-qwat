@@ -145,9 +145,10 @@ class Invoice extends BaseModel
     }
 
     /**
-     * Moves this purchase invoice to its next stage, one step forward.
+     * Moves this purchase invoice to its next stage, one step forward. Goods go on the way only in a container.
      *
-     * @throws ValidationException when it is not a purchase invoice, or it is already at the last stage.
+     * @throws ValidationException when it is not a purchase invoice, it is already at the last stage, or it would go on the way
+     *                             in no container.
      */
     public function advanceStage(): void
     {
@@ -156,6 +157,12 @@ class Invoice extends BaseModel
         if ($next === null) {
             throw ValidationException::withMessages([
                 'stage' => __('invoices.validation.stage_cannot_advance'),
+            ]);
+        }
+
+        if ($next === InvoiceStage::OnTheWay && $this->container_id === null) {
+            throw ValidationException::withMessages([
+                'stage' => __('invoices.validation.on_the_way_needs_container', ['stage' => $next->getLabel()]),
             ]);
         }
 

@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Enums\InvoiceStage;
+use App\Models\Container;
 use App\Models\Invoice;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
@@ -48,13 +49,13 @@ class InvoiceStageTest extends TestCase
     }
 
     /**
-     * EN: Given a new purchase invoice, when its stage is advanced step by step, then it goes through
+     * EN: Given a new purchase invoice in a container, when its stage is advanced step by step, then it goes through
      *     Manufactured, Received at the warehouse, On the way, then Received, in this order.
-     * AR: فاتورة شراء جديدة، تتقدم مرحلتها خطوة خطوة، فتمر بـ تم التصنيع، تم الاستلام من المخزن، في الطريق، ثم تم الاستلام، بهذا الترتيب.
+     * AR: فاتورة شراء جديدة بحاوية، تتقدم مرحلتها خطوة خطوة، فتمر بـ تم التصنيع، تم الاستلام من المخزن، في الطريق، ثم تم الاستلام، بهذا الترتيب.
      */
     public function test_stages_follow_their_order_up_to_received(): void
     {
-        $invoice = Invoice::factory()->purchase()->create();
+        $invoice = $this->invoiceInAContainer();
         $stages = [];
 
         for ($step = 0; $step < 4; $step++) {
@@ -76,7 +77,7 @@ class InvoiceStageTest extends TestCase
      */
     public function test_last_stage_cannot_be_advanced(): void
     {
-        $invoice = Invoice::factory()->purchase()->create();
+        $invoice = $this->invoiceInAContainer();
         for ($step = 0; $step < 4; $step++) {
             $invoice->advanceStage();
         }
@@ -87,5 +88,33 @@ class InvoiceStageTest extends TestCase
         } catch (ValidationException) {
             $this->assertSame(InvoiceStage::Received, $invoice->fresh()->stage);
         }
+    }
+
+    /**
+     * EN: Given a purchase invoice received at the warehouse and in no container, when its stage is advanced, then it is refused,
+     *     because goods go on the way only in a container, and the stage stays "Received at the warehouse".
+     * AR: فاتورة شراء "تم الاستلام من المخزن" وما بيها حاوية، تتقدم مرحلتها، فينرفض لأن البضاعة ما تطلع بالطريق إلا بحاوية،
+     *     والمرحلة تبقى "تم الاستلام من المخزن".
+     */
+    public function test_an_invoice_in_no_container_does_not_go_on_the_way(): void
+    {
+        $invoice = Invoice::factory()->purchase()->create();
+        $invoice->forceFill(['stage' => InvoiceStage::ReceivedAtWarehouse])->save();
+
+        try {
+            $invoice->advanceStage();
+            $this->fail('An invoice in no container went on the way.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('stage', $exception->errors());
+            $this->assertSame(InvoiceStage::ReceivedAtWarehouse, $invoice->fresh()->stage);
+        }
+    }
+
+    private function invoiceInAContainer(): Invoice
+    {
+        $invoice = Invoice::factory()->purchase()->create();
+        $invoice->container()->associate(Container::factory()->create())->save();
+
+        return $invoice;
     }
 }

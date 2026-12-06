@@ -1,14 +1,18 @@
 import { useState, type ReactNode } from 'react';
-import { ArrowRightCircle, BadgeCheck, Eye, Pencil, Printer, QrCode, Undo2 } from 'lucide-react';
+import { ArrowRightCircle, BadgeCheck, Eye, Pencil, Printer, QrCode, TriangleAlert, Undo2 } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { api, ApiError } from '../../lib/api';
 import { useSave } from '../../lib/form';
 import { useT } from '../../lib/i18n';
 import { ConfirmDialog, Field, MoneyInput, toast, type MenuItem } from '../../components/ui';
+import { SearchSelect } from '../../components/SearchSelect';
 import { useRecordActions } from '../../components/RecordActions';
 import { yuan, type PurchaseInvoiceRow } from './shared';
 
 type Pending = { kind: 'advance' | 'confirm' | 'revert'; invoice: PurchaseInvoiceRow } | null;
+
+/** Goods go on the way only in a container: an invoice in none is moved there by choosing its container first. */
+const needsContainer = (invoice: PurchaseInvoiceRow) => invoice.can.next_stage?.value === 'on_the_way' && invoice.container === null;
 
 /**
  * The next steps of a purchase invoice, as the panel offers them: move it to its next stage, confirm it for the side it waits for
@@ -21,12 +25,16 @@ export function useInvoiceActions(options: { onDeleted?: () => void } = {}) {
     const [pending, setPending] = useState<Pending>(null);
     const [amount, setAmount] = useState('');
     const [amountError, setAmountError] = useState<string | undefined>();
+    const [containerId, setContainerId] = useState<number | null>(null);
+    const [containerError, setContainerError] = useState<string | undefined>();
     const records = useRecordActions<PurchaseInvoiceRow>('/purchase-invoices', { label: (invoice) => invoice.name, onDeleted: options.onDeleted });
     const invalidate = ['list', 'record', 'metric', '/purchase-invoices'];
     const close = () => {
         setPending(null);
         setAmount('');
         setAmountError(undefined);
+        setContainerId(null);
+        setContainerError(undefined);
     };
     const done = (result: { message: string }) => {
         toast.success(result.message);
@@ -34,6 +42,18 @@ export function useInvoiceActions(options: { onDeleted?: () => void } = {}) {
     };
 
     const advance = useSave((invoice: PurchaseInvoiceRow) => api.post<{ message: string }>(`/purchase-invoices/${invoice.id}/advance-stage`), { invalidate, onSuccess: done });
+    /** Adds the invoice to the chosen container, then moves it on the way. */
+    const addAndAdvance = useSave(
+        async (body: { invoice: PurchaseInvoiceRow; containerId: number }) => {
+            await api.post(`/containers/${body.containerId}/invoices`, { ids: [body.invoice.id] });
+            return api.post<{ message: string }>(`/purchase-invoices/${body.invoice.id}/advance-stage`);
+        },
+        { invalidate: [...invalidate, 'options'], onSuccess: done },
+    );
+    const submitAddAndAdvance = (invoice: PurchaseInvoiceRow) => {
+        if (containerId === null) return setContainerError(t('filament/resources/purchase_invoice.actions.advance_stage.choose_container'));
+        addAndAdvance.mutate({ invoice, containerId });
+    };
     const revert = useSave((invoice: PurchaseInvoiceRow) => api.post<{ message: string }>(`/purchase-invoices/${invoice.id}/revert-confirmation`), { invalidate, onSuccess: done });
     const confirm = useSave((body: { invoice: PurchaseInvoiceRow; amount: string }) => api.post<{ message: string }>(`/purchase-invoices/${body.invoice.id}/confirm`, { amount: body.amount }), {
         invalidate,
@@ -94,11 +114,43 @@ export function useInvoiceActions(options: { onDeleted?: () => void } = {}) {
     };
 
     const invoice = pending?.invoice;
+    const toContainer = invoice !== undefined && needsContainer(invoice);
+    const nextStage = invoice?.can.next_stage?.label ?? '';
     const dialogs: ReactNode = (
         <>
             {records.dialogs}
             <ConfirmDialog
-                open={pending?.kind === 'advance'}
+                open={pending?.kind === 'advance' && toContainer}
+                onClose={close}
+                tone="primary"
+                onConfirm={() => invoice && submitAddAndAdvance(invoice)}
+                loading={addAndAdvance.isPending}
+                title={t('filament/resources/purchase_invoice.actions.advance_stage.label', { stage: nextStage })}
+                description={
+                    <span className="flex items-start gap-2 text-warning">
+                        <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                        {t('filament/resources/purchase_invoice.actions.advance_stage.needs_container', { stage: nextStage })}
+                    </span>
+                }
+                confirmLabel={t('filament/resources/purchase_invoice.actions.advance_stage.add_and_advance')}
+            >
+                <Field label={t('filament/resources/purchase_invoice.actions.advance_stage.container')} error={containerError} required>
+                    {(id) => (
+                        <SearchSelect
+                            id={id}
+                            endpoint="/options/containers"
+                            value={containerId}
+                            invalid={Boolean(containerError)}
+                            onChange={(value) => {
+                                setContainerId(value === null ? null : Number(value));
+                                setContainerError(undefined);
+                            }}
+                        />
+                    )}
+                </Field>
+            </ConfirmDialog>
+            <ConfirmDialog
+                open={pending?.kind === 'advance' && !toContainer}
                 onClose={close}
                 tone="primary"
                 onConfirm={() => invoice && advance.mutate(invoice)}

@@ -193,6 +193,10 @@ return [
             'label' => '推进到：:stage',
             'description' => '阶段只能向前推进，不能退回。',
             'done' => '采购单当前阶段：:stage',
+            'needs_container' => '该单据不在任何集装箱中，而货物只有装入集装箱才能改为“:stage”。请选择集装箱：单据将加入该集装箱并同时改为“:stage”。',
+            'container' => '集装箱',
+            'choose_container' => '请先选择集装箱。',
+            'add_and_advance' => '加入集装箱并转移',
         ],
         'revert_confirmation' => [
             'label' => '撤回最近一次确认',
