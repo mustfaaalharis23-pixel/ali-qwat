@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
-import { FileText, Paperclip, Upload, X } from 'lucide-react';
+import { ArrowRight, Equal, FileText, Paperclip, TrendingDown, TrendingUp, Upload, X } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { cn, number } from '../../lib/format';
 import { useT } from '../../lib/i18n';
@@ -57,19 +57,47 @@ export const SHOW_DINARS: boolean = false;
 export const dinars = (value: number | string | null | undefined) => (value === null || value === undefined || value === '' ? '—' : `${number(value, 0)} IQD`);
 
 /**
- * How far the fixed rate is from the rate the invoice was bought at, and the invoice's dollars at each. More yuan in a dollar
- * makes the goods cheaper in dollars (green), fewer makes them dearer (red).
+ * How far the fixed rate is from the rate the invoice was bought at, as a card that catches the eye: more yuan in a dollar makes
+ * the goods cheaper in dollars (green, down), fewer makes them dearer (red, up). The yuan amount stays the same at both rates.
  */
 export function RateDifference({ initial, fixed, amount }: { initial: number | null; fixed: number | null; amount: number }) {
     const t = useT();
     if (initial === null || initial <= 0 || fixed === null || !(fixed > 0)) return null;
-    const difference = fixed - initial;
-    const isolate = (text: string) => `\u2066${text}\u2069`;
+    const before = amount / initial;
+    const after = amount / fixed;
+    const saved = Math.round((before - after) * 100) / 100;
+    const mood = saved > 0 ? 'cheaper' : saved < 0 ? 'dearer' : 'same';
+    const style = {
+        cheaper: { card: 'border-success/40 bg-success-soft', text: 'text-success', icon: <TrendingDown className="size-5" /> },
+        dearer: { card: 'border-danger/40 bg-danger-soft', text: 'text-danger', icon: <TrendingUp className="size-5" /> },
+        same: { card: 'border-line bg-subtle', text: 'text-muted', icon: <Equal className="size-5" /> },
+    }[mood];
+    const key = (name: string) => `filament/resources/purchase_invoice.rates.${name}`;
+    const side = (label: string, rate: number, dollarsAt: number, strong: boolean) => (
+        <div className="min-w-0 flex-1 text-center">
+            <p className="text-xs text-muted">{label}</p>
+            <p className="mt-0.5 text-sm tabular-nums" dir="ltr">
+                1 $ = {number(rate, 5)} ¥
+            </p>
+            <p className={cn('mt-1 text-lg font-bold tabular-nums', strong ? style.text : 'text-muted')} dir="ltr">
+                {number(dollarsAt)} $
+            </p>
+        </div>
+    );
     return (
-        <span className={cn('block text-xs', difference === 0 ? 'text-muted' : difference > 0 ? 'text-success' : 'text-danger')}>
-            <span className="block">{t('filament/resources/purchase_invoice.rates.difference', { difference: isolate(`${difference > 0 ? '+' : ''}${number(difference, 5)}`) })}</span>
-            <span className="block">{t('filament/resources/purchase_invoice.rates.dollars', { before: isolate(number(amount / initial)), after: isolate(number(amount / fixed)) })}</span>
-        </span>
+        <div className={cn('rounded-xl border p-3', style.card)}>
+            <p className={cn('flex items-center gap-2 text-base font-bold', style.text)}>
+                {style.icon}
+                {t(key(mood), { amount: `\u2066${number(Math.abs(saved))}\u2069` })}
+            </p>
+            <p className="mt-0.5 text-xs text-muted">{t(key('in_dollars'))}</p>
+            <div className="mt-2 flex items-center gap-2 rounded-lg bg-surface/70 p-2">
+                {side(t(key('initial')), initial, before, false)}
+                <ArrowRight className={cn('size-5 shrink-0 rtl:rotate-180', style.text)} />
+                {side(t(key('fixed')), fixed, after, true)}
+            </div>
+            <p className={cn('mt-2 text-xs', style.text)}>{t(key(`${mood}_hint`), { difference: `\u2066${number(Math.abs(fixed - initial), 5)}\u2069` })}</p>
+        </div>
     );
 }
 

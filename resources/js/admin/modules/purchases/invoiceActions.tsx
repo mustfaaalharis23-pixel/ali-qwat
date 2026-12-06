@@ -209,7 +209,7 @@ export function useInvoiceActions(options: { onDeleted?: () => void } = {}) {
                 )}
             </Field>
             {invoice && shownRate !== '' && (
-                <div className="mt-2">
+                <div className="mt-3">
                     <RateDifference initial={initialRate} fixed={toNumber(shownRate)} amount={invoice.amount} />
                 </div>
             )}
