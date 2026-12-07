@@ -1,0 +1,1 @@
+import{en as e,ut as t,w as n}from"./ui-DZtBfgNj.js";var r=e();function i({another:e,onClick:i,disabled:a,className:o}){let s=t();return(0,r.jsx)(n,{className:o,disabled:a,onClick:t=>{e.ask(!0),i?i():t.currentTarget.form?.requestSubmit()},children:s(`admin.actions.create_another`)})}export{i as t};

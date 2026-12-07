@@ -28,6 +28,13 @@ interface SearchSelectProps {
     id?: string;
 }
 
+/** The tallest the list of options gets, the least it shrinks to, and the search field and the space kept around the panel. */
+const LIST_HEIGHT = 288;
+const MIN_LIST_HEIGHT = 120;
+const SEARCH_HEIGHT = 56;
+const SCREEN_MARGIN = 12;
+const PANEL_HEIGHT = LIST_HEIGHT + SEARCH_HEIGHT;
+
 /** A select that searches the server as the user types, for long lists such as the customers or the items. */
 export function SearchSelect({ endpoint, value, onChange, placeholder, query = {}, disabled, invalid, initialLabel, clearable = true, id }: SearchSelectProps) {
     const t = useT();
@@ -38,7 +45,7 @@ export function SearchSelect({ endpoint, value, onChange, placeholder, query = {
     const [chosen, setChosen] = useState<SearchOption | null>(value !== null && value !== undefined && initialLabel ? { value, label: initialLabel } : null);
     const ref = useRef<HTMLDivElement>(null);
     const panelRef = useRef<HTMLDivElement>(null);
-    const [position, setPosition] = useState<{ top: number; left: number; width: number; above: boolean } | null>(null);
+    const [position, setPosition] = useState<{ top: number; left: number; width: number; above: boolean; listHeight: number } | null>(null);
 
     useEffect(() => {
         const timer = setTimeout(() => setDebounced(search), 250);
@@ -59,15 +66,24 @@ export function SearchSelect({ endpoint, value, onChange, placeholder, query = {
     }, [open]);
 
     // The list floats above the page, so a card that clips its content never cuts it; it follows the field when the page scrolls.
-    // Whether it opens above or below the field is chosen once, when it opens, so it never jumps to the other side while scrolling.
+    // It opens on the side of the field with room for it (chosen once, so it never jumps while scrolling), and it is never taller
+    // than the room on that side, so its last option can always be scrolled to inside the screen.
     useLayoutEffect(() => {
         if (!open) return;
         const first = ref.current?.getBoundingClientRect();
-        const above = first !== undefined && window.innerHeight - first.bottom < 320 && first.top > 320;
+        const roomBelow = first === undefined ? Infinity : window.innerHeight - first.bottom;
+        const above = first !== undefined && roomBelow < PANEL_HEIGHT && first.top > roomBelow;
         const place = () => {
             const rect = ref.current?.getBoundingClientRect();
             if (!rect) return;
-            setPosition({ top: above ? rect.top - 6 : rect.bottom + 4, left: rect.left, width: rect.width, above });
+            const room = (above ? rect.top : window.innerHeight - rect.bottom) - SCREEN_MARGIN;
+            setPosition({
+                top: above ? rect.top - 6 : rect.bottom + 4,
+                left: rect.left,
+                width: rect.width,
+                above,
+                listHeight: Math.max(MIN_LIST_HEIGHT, Math.min(LIST_HEIGHT, room - SEARCH_HEIGHT)),
+            });
         };
         place();
         window.addEventListener('scroll', place, true);
@@ -154,7 +170,7 @@ export function SearchSelect({ endpoint, value, onChange, placeholder, query = {
                                 }
                             }} placeholder={t('admin.table.search')} className="h-9 w-full rounded-lg bg-subtle ps-8 pe-3 text-sm outline-none" />
                     </div>
-                    <div className="max-h-72 overflow-y-auto overscroll-contain">
+                    <div className="overflow-y-auto overscroll-contain" style={{ maxHeight: position.listHeight }}>
                         {isFetching && !data && (
                             <div className="flex justify-center py-4 text-faint">
                                 <Spinner className="size-4" />

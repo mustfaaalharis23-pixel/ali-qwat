@@ -66,8 +66,11 @@ export function Menu({ trigger, items, align = 'end', placement = 'bottom' }: { 
                     style={(() => {
                         const atEnd = (align === 'end') !== (document.documentElement.dir === 'rtl');
                         const below = placement === 'bottom' && window.innerHeight - rect.bottom > 260;
+                        // Never taller than the room on its side, so its last item can be scrolled to inside the screen.
+                        const room = (below ? window.innerHeight - rect.bottom : rect.top) - 18;
                         return {
                             position: 'fixed' as const,
+                            maxHeight: Math.min(room, window.innerHeight * 0.6),
                             top: below ? rect.bottom + 6 : undefined,
                             bottom: below ? undefined : window.innerHeight - rect.top + 6,
                             left: atEnd ? undefined : rect.left,
@@ -75,7 +78,7 @@ export function Menu({ trigger, items, align = 'end', placement = 'bottom' }: { 
                             width: placement === 'top' ? rect.width : undefined,
                         };
                     })()}
-                    className="animate-in z-[60] max-h-[60vh] min-w-52 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-[var(--shadow-pop)]"
+                    className="animate-in z-[60] min-w-52 overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface p-1 shadow-[var(--shadow-pop)]"
                 >
                     {visible.map((item, index) => {
                         if (item.divider) return <div key={index} className="mx-2 my-1 h-px bg-line" />;
