@@ -7,7 +7,7 @@ import { cn, money, number } from '../../lib/format';
 import { useCreateAnother, useForm, useSave } from '../../lib/form';
 import { useT } from '../../lib/i18n';
 import { CreateAnotherButton } from '../../components/CreateAnotherButton';
-import { Badge, Button, Card, CardBody, CardHeader, DateInput, Empty, Field, Input, MoneyInput, PageSpinner, Select, Skeleton, Textarea, toast } from '../../components/ui';
+import { Badge, Button, Card, CardBody, CardHeader, DateInput, Empty, Field, Input, MoneyInput, PageSpinner, Select, Skeleton, Textarea, toast, toneOf } from '../../components/ui';
 import { PageHeader } from '../../components/PageHeader';
 import { SearchSelect } from '../../components/SearchSelect';
 import { QueryError } from '../../pages/NotFound';
@@ -338,10 +338,22 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                                                     <TriangleAlert className="size-3.5 shrink-0" />
                                                     {checkout('zero_quantity')}
                                                 </p>
-                                                <p className={cn('flex items-center gap-1.5', card.incomingDozens ? 'text-info' : 'text-muted')}>
+                                                <p className={cn('flex items-center gap-1.5', card.incomingDozens ? 'font-medium text-info' : 'text-muted')}>
                                                     <Truck className="size-3.5 shrink-0" />
                                                     {card.incomingDozens ? checkout('incoming', { dozens: card.incomingDozens }) : checkout('nothing_incoming')}
                                                 </p>
+                                                {card.incoming.length > 0 && (
+                                                    <ul className="space-y-1 pt-0.5">
+                                                        {card.incoming.map((entry) => (
+                                                            <li key={entry.stage.value} className="flex items-center justify-between gap-2">
+                                                                <Badge tone={toneOf(entry.stage.color)} dot>
+                                                                    {entry.stage.label}
+                                                                </Badge>
+                                                                <span className="font-semibold tabular-nums text-ink">{checkout('dozens', { value: entry.dozens })}</span>
+                                                            </li>
+                                                        ))}
+                                                    </ul>
+                                                )}
                                             </div>
                                         ) : (
                                             <p className="text-xs text-muted">{checkout('available', { dozens: card.dozensLeft, packets: card.packetsLeft })}</p>

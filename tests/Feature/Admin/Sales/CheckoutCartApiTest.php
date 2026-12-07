@@ -2,7 +2,10 @@
 
 namespace Tests\Feature\Admin\Sales;
 
+use App\Enums\InvoiceStage;
 use App\Models\Customer;
+use App\Models\Invoice;
+use App\Models\InvoiceItem;
 use App\Models\Item;
 
 class CheckoutCartApiTest extends SalesTestCase
@@ -85,5 +88,48 @@ class CheckoutCartApiTest extends SalesTestCase
     public function test_the_cart_needs_a_permission(): void
     {
         $this->actingAs($this->userWith('order.view'))->postJson('/admin-api/orders/checkout', ['cart' => []])->assertForbidden();
+    }
+
+    /**
+     * EN: An item with no stock tells how much of it is on the way, split by the stage of its purchase invoices, in the stages' order:
+     *     3 + 2 dozens in production and 4 dozens on the way. A purchase the importer did not confirm yet is not counted.
+     * AR: المادة اللي ماكو منها مخزون تگول شگد منها قادم، مقسم حسب مرحلة فواتير شرائها، وبترتيب المراحل:
+     *     3 + 2 درزن قيد التصنيع و4 درزن بالطريق. الشراء اللي المستورد بعده ما أكده ما ينحسب.
+     */
+    public function test_an_item_with_no_stock_shows_its_incoming_dozens_by_stage(): void
+    {
+        $item = Item::factory()->create(['name' => 'Glasses', 'sale_price' => 1000, 'pieces_per_packet' => 12]);
+        $this->incomingPurchase($item, dozens: 4, stage: InvoiceStage::OnTheWay);
+        $this->incomingPurchase($item, dozens: 3, stage: InvoiceStage::InProduction);
+        $this->incomingPurchase($item, dozens: 2, stage: InvoiceStage::InProduction);
+        $this->incomingPurchase($item, dozens: 7, stage: InvoiceStage::InProduction, confirmedByImporter: false);
+
+        $response = $this->actingAs($this->superUser())->postJson('/admin-api/orders/checkout', ['cart' => []])->assertOk();
+
+        $this->assertTrue($response->json('items.0.isOutOfStock'));
+        $this->assertSame('9', $response->json('items.0.incomingDozens'));
+        $this->assertSame(
+            [['stage' => InvoiceStage::InProduction->value, 'dozens' => '5'], ['stage' => InvoiceStage::OnTheWay->value, 'dozens' => '4']],
+            array_map(fn (array $incoming): array => ['stage' => $incoming['stage']['value'], 'dozens' => $incoming['dozens']], $response->json('items.0.incoming')),
+        );
+    }
+
+    /**
+     * EN: Puts a purchase of the item, of the given dozens, at the given stage of its invoice.
+     * AR: يضيف شراء للمادة، بالدرازن المعطاة، بالمرحلة المعطاة لفاتورته.
+     */
+    private function incomingPurchase(Item $item, float $dozens, InvoiceStage $stage, bool $confirmedByImporter = true): void
+    {
+        $invoice = $confirmedByImporter ? Invoice::factory()->purchase()->importerConfirmed()->create() : Invoice::factory()->purchase()->create();
+
+        InvoiceItem::factory()->create([
+            'invoice_id' => $invoice->id,
+            'specific_description_id' => $item->specificDescription->id,
+            'boxes_count' => $dozens,
+            'pieces_per_packet' => 12,
+            'price' => $dozens * 100,
+        ]);
+
+        $invoice->forceFill(['stage' => $stage])->save();
     }
 }

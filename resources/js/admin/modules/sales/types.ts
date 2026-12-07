@@ -84,6 +84,8 @@ export interface ItemCard {
     isOutOfStock: boolean;
     /** The dozens on the way on purchases not received yet, or null when none are. */
     incomingDozens: string | null;
+    /** The dozens on the way split by the stage of their purchase invoices, in the stages' order. */
+    incoming: { stage: EnumBadge; dozens: string }[];
     powers: { id: number | null; value: string; dozens: string; isSelected: boolean }[];
     showsTypes: boolean;
     types: { key: string; colors: { name: string; pieces: string }[]; packets: number; dozens: string; isSelected: boolean }[];

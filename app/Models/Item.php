@@ -280,6 +280,36 @@ class Item extends BaseModel
     }
 
     /**
+     * The dozens on the way of each of the given items, split by the stage of their purchase invoices: the same stock
+     * incomingQuantity() counts, the invoices the importer confirmed and both sides did not yet. One query for all the items.
+     *
+     * @param  list<int>  $itemIds
+     * @return array<int, array<string, float>> keyed by the item, then by the stage's value
+     */
+    public static function incomingDozensByStage(array $itemIds): array
+    {
+        if ($itemIds === []) {
+            return [];
+        }
+
+        return Batch::query()
+            ->join('invoices', 'invoices.id', '=', 'batches.invoice_id')
+            ->whereIn('batches.item_id', $itemIds)
+            ->where('invoices.status', InvoiceStatus::ImporterConfirmed)
+            ->whereNull('invoices.deleted_at')
+            ->whereNotNull('invoices.stage')
+            ->groupBy('batches.item_id', 'invoices.stage')
+            ->selectRaw('batches.item_id, invoices.stage, SUM(batches.quantity) AS pieces')
+            ->toBase()
+            ->get()
+            ->groupBy('item_id')
+            ->map(fn (Collection $rows): array => $rows->mapWithKeys(fn (object $row): array => [
+                (string) $row->stage => (float) $row->pieces / self::PIECES_IN_A_DOZEN,
+            ])->all())
+            ->all();
+    }
+
+    /**
      * The pieces left of this item at one lens power, or without a power when it is null: what came in at that power on the purchase
      * invoices both sides confirmed, minus what was sold at it on the orders that are not deleted. A sale takes only from its own power.
      */

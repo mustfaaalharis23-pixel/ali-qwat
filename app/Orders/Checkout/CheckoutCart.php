@@ -2,6 +2,8 @@
 
 namespace App\Orders\Checkout;
 
+use App\Enums\InvoiceStage;
+use App\Http\Resources\Admin\Sales\SalesPayload;
 use App\Metrics\Currency;
 use App\Metrics\FormattedValue;
 use App\Models\Color;
@@ -32,6 +34,13 @@ class CheckoutCart
      * The category the seller shows the items of; null shows every category.
      */
     private ?int $itemCategoryId = null;
+
+    /**
+     * The dozens on the way of the items listed, by the stage of their purchase invoices, read once for the whole list.
+     *
+     * @var array<int, array<string, float>>
+     */
+    private array $incomingDozensByStage = [];
 
     /**
      * The sale being built, keyed by the item and its packet type ("item#power|colors"): each line an item at a power with the
@@ -213,7 +222,7 @@ class CheckoutCart
     {
         $ownItemIds = array_values(array_unique(array_map('intval', array_column($this->linesOfThisOrder(), 'item_id'))));
 
-        return Item::query()
+        $items = Item::query()
             ->active()
             ->whereNotNull('pieces_per_packet')
             ->when(filled($this->itemSearch), fn ($query) => $query->whereLike('name', '%'.trim($this->itemSearch).'%'))
@@ -223,9 +232,11 @@ class CheckoutCart
             ->orderBy('name')
             ->limit(30)
             ->with(Item::stockRelations())
-            ->get()
-            ->map(fn (Item $item): array => $this->itemCard($item))
-            ->all();
+            ->get();
+
+        $this->incomingDozensByStage = Item::incomingDozensByStage($items->modelKeys());
+
+        return $items->map(fn (Item $item): array => $this->itemCard($item))->all();
     }
 
     /**
@@ -349,6 +360,7 @@ class CheckoutCart
             'piecesPerPacket' => (int) $item->pieces_per_packet,
             'isOutOfStock' => $dozensLeft <= 0 || $types === [],
             'incomingDozens' => (float) $item->incoming_quantity > 0 ? $this->number((float) $item->incoming_quantity) : null,
+            'incoming' => $this->incomingOf($item),
             'powers' => array_map(fn (array $power): array => [
                 'id' => $power['id'],
                 'value' => $power['value'] ?? __('filament/resources/lens_power.none'),
@@ -598,6 +610,25 @@ class CheckoutCart
     private function money(float $amount): string
     {
         return FormattedValue::of($amount, Currency::UsDollar)->number;
+    }
+
+    /**
+     * The dozens of the item on the way, one entry for each stage its purchase invoices are at, in the stages' order.
+     *
+     * @return list<array{stage: array{value: string, label: string, color: string|null}, dozens: string}>
+     */
+    private function incomingOf(Item $item): array
+    {
+        $dozensByStage = $this->incomingDozensByStage[$item->id] ?? [];
+
+        return collect(InvoiceStage::cases())
+            ->filter(fn (InvoiceStage $stage): bool => ($dozensByStage[$stage->value] ?? 0) > 0)
+            ->map(fn (InvoiceStage $stage): array => [
+                'stage' => SalesPayload::enum($stage),
+                'dozens' => $this->number($dozensByStage[$stage->value]),
+            ])
+            ->values()
+            ->all();
     }
 
     private function number(float|int $value): string
