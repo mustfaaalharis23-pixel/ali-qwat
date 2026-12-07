@@ -69,6 +69,7 @@ return [
         'in_dollars' => 'بالدولار :amount',
         'in_dollars_note' => 'بالدولار',
         'search' => 'ابحث عن مادة',
+        'all_categories' => 'كل الفئات',
         'no_results' => 'لا توجد مواد مطابقة',
         'per_dozen' => 'للدرزن',
         'available' => 'المتوفر :dozens درزن · :packets باكيت',

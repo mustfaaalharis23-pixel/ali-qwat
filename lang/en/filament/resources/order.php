@@ -69,6 +69,7 @@ return [
         'in_dollars' => 'In dollars :amount',
         'in_dollars_note' => 'in dollars',
         'search' => 'Search for an item',
+        'all_categories' => 'All categories',
         'no_results' => 'No matching items',
         'per_dozen' => 'a dozen',
         'available' => ':dozens dozens · :packets packets available',

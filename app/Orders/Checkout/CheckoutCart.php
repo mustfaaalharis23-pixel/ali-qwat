@@ -29,6 +29,11 @@ class CheckoutCart
     private string $itemSearch = '';
 
     /**
+     * The category the seller shows the items of; null shows every category.
+     */
+    private ?int $itemCategoryId = null;
+
+    /**
      * The sale being built, keyed by the item and its packet type ("item#power|colors"): each line an item at a power with the
      * colors of its packets, and its whole packets.
      *
@@ -97,6 +102,7 @@ class CheckoutCart
     {
         $cart = new self($order);
         $cart->itemSearch = trim((string) ($input['search'] ?? ''));
+        $cart->itemCategoryId = filled($input['item_category_id'] ?? null) ? (int) $input['item_category_id'] : null;
         $cart->cartDiscount = max(0.0, (float) ($input['discount'] ?? 0));
         $cart->cartDiscountPercent = isset($input['discount_percent']) && $input['discount_percent'] !== '' && $input['discount_percent'] !== null
             ? min(100.0, max(0.0, (float) $input['discount_percent']))
@@ -211,6 +217,7 @@ class CheckoutCart
             ->active()
             ->whereNotNull('pieces_per_packet')
             ->when(filled($this->itemSearch), fn ($query) => $query->whereLike('name', '%'.trim($this->itemSearch).'%'))
+            ->when($this->itemCategoryId !== null, fn ($query) => $query->where('item_category_id', $this->itemCategoryId))
             ->when($ownItemIds !== [], fn ($query) => $query->orderByRaw('CASE WHEN id IN ('.implode(',', $ownItemIds).') THEN 0 ELSE 1 END'))
             ->orderByRaw('available_quantity <= 0')
             ->orderBy('name')

@@ -75,6 +75,7 @@ return [
         'in_dollars' => '美元 :amount',
         'in_dollars_note' => '美元',
         'search' => '搜索商品',
+        'all_categories' => '全部类别',
         'no_results' => '没有匹配的商品',
         'per_dozen' => '每打',
         'available' => '可用 :dozens 打 · :packets 包',

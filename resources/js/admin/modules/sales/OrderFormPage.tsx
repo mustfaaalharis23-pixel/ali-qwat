@@ -78,6 +78,8 @@ function CheckoutForm({ order }: { order: EditData | null }) {
     const [discountDinars, setDiscountDinars] = useState<string>(order?.discount_dinars ? String(order.discount_dinars) : '');
     const [searchText, setSearchText] = useState('');
     const [search, setSearch] = useState('');
+    /** The category the item cards are shown of; null shows every category. */
+    const [categoryId, setCategoryId] = useState<number | null>(null);
     const [chosenPowers, setChosenPowers] = useState<Record<string, number | 'none'>>({});
     const [chosenTypes, setChosenTypes] = useState<Record<string, string>>({});
     const [typed, setTyped] = useState<Record<number, string>>({});
@@ -89,7 +91,7 @@ function CheckoutForm({ order }: { order: EditData | null }) {
 
     const typedRate = dinarRate === '' ? null : Number(dinarRate);
     const discountInDinars = discountPercent === null ? Number(discountDinars || 0) : null;
-    const body = { order_id: order?.id, search, cart, chosen_powers: chosenPowers, chosen_types: chosenTypes, discount_dinars: discountInDinars, discount_percent: discountPercent, dinar_rate: typedRate };
+    const body = { order_id: order?.id, search, item_category_id: categoryId, cart, chosen_powers: chosenPowers, chosen_types: chosenTypes, discount_dinars: discountInDinars, discount_percent: discountPercent, dinar_rate: typedRate };
     const { data, isLoading, isFetching } = useQuery({
         queryKey: ['sales-checkout', body],
         queryFn: () => api.post<{ items: ItemCard[]; summary: CartSummary }>('/orders/checkout', body),
@@ -246,9 +248,19 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                         icon={<Package className="size-4.5" />}
                         title={field('items')}
                         actions={
-                            <div className="relative w-64 max-w-full">
-                                <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
-                                <Input value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder={checkout('search')} className="h-9 ps-9" />
+                            <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+                                <div className="w-44 max-w-full">
+                                    <SearchSelect
+                                        endpoint="/options/item-categories"
+                                        value={categoryId}
+                                        onChange={(value) => setCategoryId(value === null ? null : Number(value))}
+                                        placeholder={checkout('all_categories')}
+                                    />
+                                </div>
+                                <div className="relative w-64 max-w-full">
+                                    <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
+                                    <Input value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder={checkout('search')} className="h-9 ps-9" />
+                                </div>
                             </div>
                         }
                     />
