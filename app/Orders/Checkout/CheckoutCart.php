@@ -348,6 +348,7 @@ class CheckoutCart
             'priceDinars' => Number::format(Order::priceInDinars((float) $item->sale_price, $this->dinarRate())),
             'piecesPerPacket' => (int) $item->pieces_per_packet,
             'isOutOfStock' => $dozensLeft <= 0 || $types === [],
+            'incomingDozens' => (float) $item->incoming_quantity > 0 ? $this->number((float) $item->incoming_quantity) : null,
             'powers' => array_map(fn (array $power): array => [
                 'id' => $power['id'],
                 'value' => $power['value'] ?? __('filament/resources/lens_power.none'),

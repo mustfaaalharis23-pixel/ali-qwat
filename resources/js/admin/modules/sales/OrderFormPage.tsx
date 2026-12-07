@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Image as ImageIcon, Minus, Package, Plus, Search, ShoppingCart, Trash2, X } from 'lucide-react';
+import { Image as ImageIcon, Minus, Package, Plus, Search, ShoppingCart, Trash2, TriangleAlert, Truck, X } from 'lucide-react';
 import { api } from '../../lib/api';
 import { cn, money, number } from '../../lib/format';
 import { useCreateAnother, useForm, useSave } from '../../lib/form';
@@ -276,7 +276,7 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                         {!isLoading && items.length === 0 && <Empty title={checkout('no_results')} />}
                         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                             {items.map((card) => (
-                                <div key={card.id} className={cn('flex flex-col gap-3 rounded-xl border border-line p-3.5', card.inCart > 0 && 'border-accent/50 bg-accent-soft/20', card.isOutOfStock && 'opacity-60')}>
+                                <div key={card.id} className={cn('flex flex-col gap-3 rounded-xl border border-line p-3.5', card.inCart > 0 && 'border-accent/50 bg-accent-soft/20', card.isOutOfStock && 'border-warning/50 bg-warning-soft/30')}>
                                     <div className="flex items-start gap-3">
                                         <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-subtle text-faint">
                                             {card.image ? <img src={card.image} alt="" className="size-full object-cover" /> : <ImageIcon className="size-5" />}
@@ -333,7 +333,16 @@ function CheckoutForm({ order }: { order: EditData | null }) {
 
                                     <div className="mt-auto space-y-2">
                                         {card.isOutOfStock ? (
-                                            <Badge tone="danger">{checkout('out_of_stock')}</Badge>
+                                            <div className="space-y-1 rounded-lg border border-warning/40 bg-warning-soft/60 px-2.5 py-2 text-xs">
+                                                <p className="flex items-center gap-1.5 font-semibold text-warning">
+                                                    <TriangleAlert className="size-3.5 shrink-0" />
+                                                    {checkout('zero_quantity')}
+                                                </p>
+                                                <p className={cn('flex items-center gap-1.5', card.incomingDozens ? 'text-info' : 'text-muted')}>
+                                                    <Truck className="size-3.5 shrink-0" />
+                                                    {card.incomingDozens ? checkout('incoming', { dozens: card.incomingDozens }) : checkout('nothing_incoming')}
+                                                </p>
+                                            </div>
                                         ) : (
                                             <p className="text-xs text-muted">{checkout('available', { dozens: card.dozensLeft, packets: card.packetsLeft })}</p>
                                         )}

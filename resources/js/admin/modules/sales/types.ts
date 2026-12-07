@@ -82,6 +82,8 @@ export interface ItemCard {
     priceDinars: string;
     piecesPerPacket: number;
     isOutOfStock: boolean;
+    /** The dozens on the way on purchases not received yet, or null when none are. */
+    incomingDozens: string | null;
     powers: { id: number | null; value: string; dozens: string; isSelected: boolean }[];
     showsTypes: boolean;
     types: { key: string; colors: { name: string; pieces: string }[]; packets: number; dozens: string; isSelected: boolean }[];
