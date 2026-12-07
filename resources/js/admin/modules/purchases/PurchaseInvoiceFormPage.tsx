@@ -424,7 +424,7 @@ function LineCard({
     canViewCostPrice,
     canRemove,
     setsMode,
-    chosenSet,
+    scrollIntoView,
     onChange,
     onRemove,
     onAddSet,
@@ -438,8 +438,8 @@ function LineCard({
     canRemove: boolean;
     /** The invoice's colors are entered by ready sets only: the line chooses one set in place of typing colors. */
     setsMode: boolean;
-    /** By sets, the set chosen above the lines: an item chosen in this line takes it when it fits the item's packet. */
-    chosenSet: ColorSetOption | null;
+    /** The line was just added: the page scrolls to it. */
+    scrollIntoView: boolean;
     onChange: (line: LineState) => void;
     onRemove: () => void;
     /** Adds a line after this one for another set of the same item. */
@@ -482,8 +482,12 @@ function LineCard({
             pieces: String(color.pieces),
         }));
 
-    /** The set an item chosen in this line takes: the one the line was added for, else the one chosen above the lines. */
-    const setToTake = line.planned_set ?? chosenSet;
+    /** The set an item chosen in this line takes: the one the line was added for. */
+    const setToTake = line.planned_set ?? null;
+    const cardRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (scrollIntoView) cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, [scrollIntoView]);
 
     /** Writes a ready set's colors in place of the line's. */
     const applyColorSet = (set: ColorSetOption) => {
@@ -575,7 +579,7 @@ function LineCard({
     }, [setsMode, matchedSet?.value]);
 
     return (
-        <div className="rounded-xl border border-line bg-surface">
+        <div ref={cardRef} className="rounded-xl border border-line bg-surface">
             <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
                 <span className="text-[13px] font-semibold text-muted">
                     {t('filament/resources/purchase_invoice.fields.item')} {index + 1}
@@ -1001,8 +1005,10 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
     const setLine = (index: number, line: LineState) => form.set('items', values.items.map((other, position) => (position === index ? line : other)));
 
     const [colorEntry, setColorEntry] = useState<ColorEntry>(rememberedColorEntry);
-    /** By sets, the set the next chosen items are added with. */
-    const [chosenSet, setChosenSet] = useState<ColorSetOption | null>(null);
+    /** Counts the sets started, so the new-set picker starts empty again after each one. */
+    const [newSetPicks, setNewSetPicks] = useState(0);
+    /** The line just added, which the page scrolls to. */
+    const [scrollToKey, setScrollToKey] = useState<string | null>(null);
     /** By sets, the set each line's colors are, by the line's key, as the lines report them. */
     const [lineSets, setLineSets] = useState<Record<string, ColorSetOption | null>>({});
     const knowLineSet = (key: string, set: ColorSetOption | null) =>
@@ -1011,6 +1017,7 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
     const addLineFor = (set: ColorSetOption | null, after?: number) => {
         const line = { ...emptyLine(), planned_set: set };
         form.set('items', after === undefined ? [...values.items, line] : [...values.items.slice(0, after + 1), line, ...values.items.slice(after + 1)]);
+        setScrollToKey(line.key);
     };
     const chooseColorEntry = (entry: ColorEntry) => {
         setColorEntry(entry);
@@ -1051,7 +1058,7 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
             canViewCostPrice={canViewCostPrice}
             canRemove={values.items.length > 1}
             setsMode={colorEntry === 'sets'}
-            chosenSet={colorEntry === 'sets' ? chosenSet : null}
+            scrollIntoView={line.key === scrollToKey}
             onChange={(next) => setLine(index, next)}
             onRemove={() => form.set('items', values.items.filter((_, position) => position !== index))}
             onAddSet={() => addSetLine(index)}
@@ -1070,6 +1077,22 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
         }
         group.lines.push({ line, index });
     });
+
+    /**
+     * Starts a set: an empty line nothing was chosen in takes it, else a line for it goes after its last line, or at the end when the
+     * invoice has none of it yet. The page scrolls to that line.
+     */
+    const startSet = (set: ColorSetOption) => {
+        setNewSetPicks((picks) => picks + 1);
+        const empty = values.items.findIndex((line) => isEmptyLine(line) && !line.planned_set);
+        if (empty !== -1) {
+            setLine(empty, { ...values.items[empty], planned_set: set });
+            setScrollToKey(values.items[empty].key);
+            return;
+        }
+        const group = setGroups.find((other) => other.set?.value === set.value);
+        addLineFor(set, group ? group.lines[group.lines.length - 1].index : undefined);
+    };
 
     /** The lines of a reviewed Excel file go after the lines already typed, in place of an empty one the form starts with. */
     const fillFromExcel = (imported: ImportedLine[]) => {
@@ -1283,36 +1306,6 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
                             </div>
                         )}
                     </div>
-                    {!choosingEntry && colorEntry === 'sets' && (
-                        <Card className="border-accent/40">
-                            <CardBody className="space-y-2">
-                                <Field
-                                    label={t('filament/resources/purchase_invoice.color_entry.current_set')}
-                                    hint={
-                                        chosenSet
-                                            ? t('filament/resources/purchase_invoice.color_entry.current_set_packet', {
-                                                  pieces: number(setPieces(chosenSet)),
-                                                  colors: chosenSet.colors.map((color) => `${color.color} × ${number(color.pieces)}`).join(' · '),
-                                              })
-                                            : t('filament/resources/purchase_invoice.color_entry.current_set_hint')
-                                    }
-                                    className="max-w-xl"
-                                >
-                                    {(id) => (
-                                        <SearchSelect
-                                            id={id}
-                                            endpoint="/purchase-invoices/color-set-options"
-                                            value={chosenSet?.value ?? null}
-                                            initialLabel={chosenSet?.label}
-                                            placeholder={t('filament/resources/purchase_invoice.actions.choose_color_set')}
-                                            onChange={(_, option) => setChosenSet(option ? (option as ColorSetOption) : null)}
-                                        />
-                                    )}
-                                </Field>
-                                <p className="text-xs text-muted">{t('filament/resources/purchase_invoice.color_entry.hint')}</p>
-                            </CardBody>
-                        </Card>
-                    )}
                     {choosingEntry && <EntryChoice onFill={fillFromExcel} onManual={() => setEnteringByHand(true)} />}
                     {!choosingEntry &&
                         (colorEntry === 'sets'
@@ -1345,8 +1338,27 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
                               ))
                             : values.items.map((line, index) => lineCard(line, index)))}
                     {generalErrors.length > 0 && <p className="text-sm text-danger">{generalErrors.join(' ')}</p>}
+                    {!choosingEntry && colorEntry === 'sets' && (
+                        <Card className="border-accent/40">
+                            <CardBody className="space-y-2">
+                                <Field label={t('filament/resources/purchase_invoice.color_entry.new_set')} hint={t('filament/resources/purchase_invoice.color_entry.new_set_hint')} className="max-w-xl">
+                                    {(id) => (
+                                        <SearchSelect
+                                            key={newSetPicks}
+                                            id={id}
+                                            endpoint="/purchase-invoices/color-set-options"
+                                            value={null}
+                                            placeholder={t('filament/resources/purchase_invoice.actions.choose_color_set')}
+                                            onChange={(_, option) => option && startSet(option as ColorSetOption)}
+                                        />
+                                    )}
+                                </Field>
+                                <p className="text-xs text-muted">{t('filament/resources/purchase_invoice.color_entry.hint')}</p>
+                            </CardBody>
+                        </Card>
+                    )}
                     {!choosingEntry && (
-                        <Button icon={<Plus className="size-4" />} onClick={() => addLineFor(colorEntry === 'sets' ? chosenSet : null)}>
+                        <Button icon={<Plus className="size-4" />} onClick={() => addLineFor(null)}>
                             {t('filament/resources/purchase_invoice.actions.add_line')}
                         </Button>
                     )}

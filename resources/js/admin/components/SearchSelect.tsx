@@ -59,12 +59,14 @@ export function SearchSelect({ endpoint, value, onChange, placeholder, query = {
     }, [open]);
 
     // The list floats above the page, so a card that clips its content never cuts it; it follows the field when the page scrolls.
+    // Whether it opens above or below the field is chosen once, when it opens, so it never jumps to the other side while scrolling.
     useLayoutEffect(() => {
         if (!open) return;
+        const first = ref.current?.getBoundingClientRect();
+        const above = first !== undefined && window.innerHeight - first.bottom < 320 && first.top > 320;
         const place = () => {
             const rect = ref.current?.getBoundingClientRect();
             if (!rect) return;
-            const above = window.innerHeight - rect.bottom < 320 && rect.top > 320;
             setPosition({ top: above ? rect.top - 6 : rect.bottom + 4, left: rect.left, width: rect.width, above });
         };
         place();
@@ -152,7 +154,7 @@ export function SearchSelect({ endpoint, value, onChange, placeholder, query = {
                                 }
                             }} placeholder={t('admin.table.search')} className="h-9 w-full rounded-lg bg-subtle ps-8 pe-3 text-sm outline-none" />
                     </div>
-                    <div className="max-h-64 overflow-y-auto">
+                    <div className="max-h-72 overflow-y-auto overscroll-contain">
                         {isFetching && !data && (
                             <div className="flex justify-center py-4 text-faint">
                                 <Spinner className="size-4" />
