@@ -7,7 +7,6 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\PurchaseInvoiceIndexRequest;
 use App\Http\Requests\Api\V1\ReceivePurchaseInvoiceRequest;
 use App\Http\Resources\Api\V1\PurchaseInvoiceResource;
-use App\Invoices\FetchExchangeRate;
 use App\Invoices\PurchaseLabelDocument;
 use App\Models\Invoice;
 use Illuminate\Database\Eloquent\Builder;
@@ -68,12 +67,6 @@ class PurchaseInvoiceController extends Controller
         $alreadyReceived = $invoice->stage === InvoiceStage::Received;
 
         $invoice->receive();
-
-        // The goods are in Iraq, so the invoice's rate is fixed at the bank's of today. When no bank answers, it is left to be fixed
-        // on the invoice's page.
-        if ($invoice->exchange_rate_fixed_at === null && ($bank = (new FetchExchangeRate)->handle()) !== null) {
-            $invoice->fixExchangeRate($bank['rate'], $bank['source']);
-        }
 
         return (new PurchaseInvoiceResource($invoice->load('supplier')))
             ->additional(['already_received' => $alreadyReceived]);

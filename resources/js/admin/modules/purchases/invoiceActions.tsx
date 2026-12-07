@@ -1,26 +1,18 @@
 import { useState, type ReactNode } from 'react';
-import { ArrowRightCircle, BadgeCheck, Eye, Lock, Pencil, Printer, QrCode, TriangleAlert, Undo2 } from 'lucide-react';
+import { ArrowRightCircle, BadgeCheck, Coins, Eye, Pencil, Printer, QrCode, TriangleAlert, Undo2 } from 'lucide-react';
 import { useNavigate } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
 import { api, ApiError } from '../../lib/api';
-import { number } from '../../lib/format';
 import { useSave } from '../../lib/form';
 import { useT } from '../../lib/i18n';
-import { ConfirmDialog, Field, MoneyInput, Spinner, toast, type MenuItem } from '../../components/ui';
+import { ConfirmDialog, Field, MoneyInput, toast, type MenuItem } from '../../components/ui';
 import { SearchSelect } from '../../components/SearchSelect';
 import { useRecordActions } from '../../components/RecordActions';
-import { RateDifference, toNumber, UnitInput, yuan, type EnumValue, type PurchaseInvoiceRow } from './shared';
+import { RateDifference, toNumber, UnitInput, yuan, type PurchaseInvoiceRow } from './shared';
 
-type Pending = { kind: 'advance' | 'fix' | 'confirm' | 'revert'; invoice: PurchaseInvoiceRow } | null;
-
-/** The bank's rate a received invoice is fixed at, and whether the user may type another one. */
-type BankRate = { rate: number | null; source: EnumValue; can_change: boolean };
+type Pending = { kind: 'advance' | 'rate' | 'confirm' | 'revert'; invoice: PurchaseInvoiceRow } | null;
 
 /** Goods go on the way only in a container: an invoice in none is moved there by choosing its container first. */
 const needsContainer = (invoice: PurchaseInvoiceRow) => invoice.can.next_stage?.value === 'on_the_way' && invoice.container === null;
-
-/** Receiving the goods in Iraq fixes the invoice's rate, so that move asks for it. */
-const fixesRate = (invoice: PurchaseInvoiceRow) => invoice.can.next_stage?.value === 'received';
 
 /**
  * The next steps of a purchase invoice, as the panel offers them: move it to its next stage, confirm it for the side it waits for
@@ -35,7 +27,7 @@ export function useInvoiceActions(options: { onDeleted?: () => void } = {}) {
     const [amountError, setAmountError] = useState<string | undefined>();
     const [containerId, setContainerId] = useState<number | null>(null);
     const [containerError, setContainerError] = useState<string | undefined>();
-    /** The fixed rate the user typed; null keeps the bank's. */
+    /** The new rate typed; null shows the invoice's current one. */
     const [rate, setRate] = useState<string | null>(null);
     const [rateError, setRateError] = useState<string | undefined>();
     const records = useRecordActions<PurchaseInvoiceRow>('/purchase-invoices', { label: (invoice) => invoice.name, onDeleted: options.onDeleted });
@@ -54,22 +46,7 @@ export function useInvoiceActions(options: { onDeleted?: () => void } = {}) {
         close();
     };
 
-    /** A rate error shows under the rate field, any other as a toast. */
-    const onRateError = (error: unknown) => {
-        const message = error instanceof ApiError ? error.first('exchange_rate') : undefined;
-        if (message) setRateError(message);
-        else toast.error(error instanceof ApiError ? (error.first() ?? error.message) : String(error));
-    };
-    const advance = useSave(
-        (body: { invoice: PurchaseInvoiceRow; rate: string | null }) =>
-            api.post<{ message: string }>(`/purchase-invoices/${body.invoice.id}/advance-stage`, body.rate === null ? {} : { exchange_rate: body.rate }),
-        { invalidate, onSuccess: done, onError: onRateError },
-    );
-    const fix = useSave(
-        (body: { invoice: PurchaseInvoiceRow; rate: string | null }) =>
-            api.post<{ message: string }>(`/purchase-invoices/${body.invoice.id}/fix-exchange-rate`, body.rate === null ? {} : { exchange_rate: body.rate }),
-        { invalidate, onSuccess: done, onError: onRateError },
-    );
+    const advance = useSave((invoice: PurchaseInvoiceRow) => api.post<{ message: string }>(`/purchase-invoices/${invoice.id}/advance-stage`), { invalidate, onSuccess: done });
     /** Adds the invoice to the chosen container, then moves it on the way. */
     const addAndAdvance = useSave(
         async (body: { invoice: PurchaseInvoiceRow; containerId: number }) => {
@@ -82,6 +59,18 @@ export function useInvoiceActions(options: { onDeleted?: () => void } = {}) {
         if (containerId === null) return setContainerError(t('filament/resources/purchase_invoice.actions.advance_stage.choose_container'));
         addAndAdvance.mutate({ invoice, containerId });
     };
+    const changeRate = useSave(
+        (body: { invoice: PurchaseInvoiceRow; rate: string }) => api.post<{ message: string }>(`/purchase-invoices/${body.invoice.id}/exchange-rate`, { exchange_rate: body.rate }),
+        {
+            invalidate,
+            onSuccess: done,
+            onError: (error) => {
+                const message = error instanceof ApiError ? error.first('exchange_rate') : undefined;
+                if (message) setRateError(message);
+                else toast.error(error instanceof ApiError ? (error.first() ?? error.message) : String(error));
+            },
+        },
+    );
     const revert = useSave((invoice: PurchaseInvoiceRow) => api.post<{ message: string }>(`/purchase-invoices/${invoice.id}/revert-confirmation`), { invalidate, onSuccess: done });
     const confirm = useSave((body: { invoice: PurchaseInvoiceRow; amount: string }) => api.post<{ message: string }>(`/purchase-invoices/${body.invoice.id}/confirm`, { amount: body.amount }), {
         invalidate,
@@ -93,19 +82,21 @@ export function useInvoiceActions(options: { onDeleted?: () => void } = {}) {
         },
     });
 
-    /** The next steps, shown as buttons on the invoice's page. */
-    const steps = (invoice: PurchaseInvoiceRow): { advance: MenuItem; fix: MenuItem; confirm: MenuItem } => ({
+    /** Changing the invoice's rate, at any time, for a user allowed to change it. */
+    const rateItem = (invoice: PurchaseInvoiceRow): MenuItem => ({
+        label: t('filament/resources/purchase_invoice.actions.change_exchange_rate.label'),
+        icon: <Coins className="size-4" />,
+        onSelect: () => setPending({ kind: 'rate', invoice }),
+        hidden: !invoice.can.change_exchange_rate,
+    });
+
+    /** The two next steps, shown as buttons on the invoice's page. */
+    const steps = (invoice: PurchaseInvoiceRow): { advance: MenuItem; confirm: MenuItem } => ({
         advance: {
             label: t('filament/resources/purchase_invoice.actions.advance_stage.label', { stage: invoice.can.next_stage?.label ?? '' }),
             icon: <ArrowRightCircle className="size-4" />,
             onSelect: () => setPending({ kind: 'advance', invoice }),
             hidden: !invoice.can.advance_stage,
-        },
-        fix: {
-            label: t('filament/resources/purchase_invoice.actions.fix_exchange_rate.label'),
-            icon: <Lock className="size-4" />,
-            onSelect: () => setPending({ kind: 'fix', invoice }),
-            hidden: !invoice.can.fix_exchange_rate,
         },
         confirm: {
             label: t('filament/resources/purchase_invoice.actions.confirm.label', { side: invoice.awaited_confirmation?.label ?? '' }),
@@ -137,11 +128,11 @@ export function useInvoiceActions(options: { onDeleted?: () => void } = {}) {
 
     /** Every action of a row of the list. */
     const items = (invoice: PurchaseInvoiceRow): MenuItem[] => {
-        const { advance, fix: fixRate, confirm } = steps(invoice);
+        const { advance, confirm } = steps(invoice);
         return [
             advance,
-            fixRate,
             confirm,
+            rateItem(invoice),
             { label: t('admin.actions.view'), icon: <Eye className="size-4" />, onSelect: () => navigate(`/purchase-invoices/${invoice.id}`), hidden: !invoice.can.view },
             { label: t('admin.actions.edit'), icon: <Pencil className="size-4" />, onSelect: () => navigate(`/purchase-invoices/${invoice.id}/edit`), hidden: !invoice.can.update },
             ...more(invoice),
@@ -151,70 +142,8 @@ export function useInvoiceActions(options: { onDeleted?: () => void } = {}) {
     const invoice = pending?.invoice;
     const toContainer = invoice !== undefined && needsContainer(invoice);
     const nextStage = invoice?.can.next_stage?.label ?? '';
-    const asksRate = invoice !== undefined && ((pending?.kind === 'advance' && fixesRate(invoice)) || pending?.kind === 'fix');
-    const bank = useQuery({ queryKey: ['purchases', 'bank-rate'], queryFn: () => api.get<BankRate>('/purchase-invoices/bank-rate'), enabled: asksRate, staleTime: 0, gcTime: 0 });
-    const bankRate = bank.data?.rate ?? null;
-    const shownRate = rate ?? (bankRate === null ? '' : String(bankRate));
-    const initialRate = invoice?.initial_exchange_rate ?? null;
-    const saveRate = () => {
-        if (!invoice) return;
-        if (pending?.kind === 'fix') fix.mutate({ invoice, rate });
-        else advance.mutate({ invoice, rate });
-    };
-    const rateField = (
-        <form
-            onSubmit={(event) => {
-                event.preventDefault();
-                saveRate();
-            }}
-        >
-            <Field
-                label={t('filament/resources/purchase_invoice.actions.advance_stage.fixed_rate')}
-                error={rateError}
-                required
-                hint={
-                    bank.isLoading ? (
-                        <span className="flex items-center gap-1.5">
-                            <Spinner className="size-3.5" />
-                            {t('filament/resources/purchase_invoice.actions.advance_stage.fetching_rate')}
-                        </span>
-                    ) : bank.isError || (bank.isSuccess && bankRate === null) ? (
-                        <span className="flex items-start gap-1.5 text-warning">
-                            <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-                            {t('filament/resources/purchase_invoice.notifications.exchange_rate_unavailable.body')}
-                        </span>
-                    ) : (
-                        bank.data &&
-                        t('filament/resources/purchase_invoice.actions.advance_stage.rate_hint', {
-                            source: bank.data.source.label,
-                            initial: initialRate === null ? '—' : `1 $ = ${number(initialRate, 5)} ¥`,
-                        })
-                    )
-                }
-            >
-                {(id) => (
-                    <UnitInput
-                        id={id}
-                        autoFocus
-                        prefix="1 $ ="
-                        suffix="¥"
-                        value={shownRate}
-                        disabled={bank.isLoading || (bank.isSuccess && !bank.data.can_change)}
-                        invalid={Boolean(rateError)}
-                        onChange={(value) => {
-                            setRate(value);
-                            setRateError(undefined);
-                        }}
-                    />
-                )}
-            </Field>
-            {invoice && shownRate !== '' && (
-                <div className="mt-3">
-                    <RateDifference initial={initialRate} fixed={toNumber(shownRate)} amount={invoice.amount} />
-                </div>
-            )}
-        </form>
-    );
+    const shownRate = rate ?? (invoice?.exchange_rate === null || invoice?.exchange_rate === undefined ? '' : String(invoice.exchange_rate));
+    const saveRate = () => invoice && changeRate.mutate({ invoice, rate: shownRate });
     const dialogs: ReactNode = (
         <>
             {records.dialogs}
@@ -249,32 +178,48 @@ export function useInvoiceActions(options: { onDeleted?: () => void } = {}) {
                 </Field>
             </ConfirmDialog>
             <ConfirmDialog
-                open={pending?.kind === 'advance' && !toContainer && !asksRate}
+                open={pending?.kind === 'advance' && !toContainer}
                 onClose={close}
                 tone="primary"
-                onConfirm={() => invoice && advance.mutate({ invoice, rate: null })}
+                onConfirm={() => invoice && advance.mutate(invoice)}
                 loading={advance.isPending}
                 title={t('filament/resources/purchase_invoice.actions.advance_stage.label', { stage: invoice?.can.next_stage?.label ?? '' })}
                 description={t('filament/resources/purchase_invoice.actions.advance_stage.description')}
             />
             <ConfirmDialog
-                open={asksRate}
+                open={pending?.kind === 'rate'}
                 onClose={close}
                 tone="primary"
                 onConfirm={saveRate}
-                loading={advance.isPending || fix.isPending}
-                title={
-                    pending?.kind === 'fix'
-                        ? t('filament/resources/purchase_invoice.actions.fix_exchange_rate.label')
-                        : t('filament/resources/purchase_invoice.actions.advance_stage.label', { stage: nextStage })
-                }
-                description={
-                    pending?.kind === 'fix'
-                        ? t('filament/resources/purchase_invoice.actions.fix_exchange_rate.description')
-                        : t('filament/resources/purchase_invoice.actions.advance_stage.fixes_rate')
-                }
+                loading={changeRate.isPending}
+                title={t('filament/resources/purchase_invoice.actions.change_exchange_rate.label')}
+                description={t('filament/resources/purchase_invoice.actions.change_exchange_rate.description')}
             >
-                {rateField}
+                <form
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        saveRate();
+                    }}
+                    className="space-y-3"
+                >
+                    <Field label={t('filament/resources/purchase_invoice.actions.change_exchange_rate.rate')} error={rateError} required>
+                        {(id) => (
+                            <UnitInput
+                                id={id}
+                                autoFocus
+                                prefix="1 $ ="
+                                suffix="¥"
+                                value={shownRate}
+                                invalid={Boolean(rateError)}
+                                onChange={(value) => {
+                                    setRate(value);
+                                    setRateError(undefined);
+                                }}
+                            />
+                        )}
+                    </Field>
+                    {invoice && rate !== null && <RateDifference current={invoice.exchange_rate} next={toNumber(shownRate)} amount={invoice.amount} />}
+                </form>
             </ConfirmDialog>
             <ConfirmDialog
                 open={pending?.kind === 'revert'}
@@ -313,5 +258,5 @@ export function useInvoiceActions(options: { onDeleted?: () => void } = {}) {
         </>
     );
 
-    return { items, steps, more, dialogs };
+    return { items, steps, rateItem, more, dialogs };
 }

@@ -243,35 +243,22 @@ class ApiPurchaseInvoicesTest extends TestCase
     }
 
     /**
-     * EN: Scanning the label of an invoice confirmed by both sides fixes the bank's rate of that day (7.30) as its rate, and the item's
-     *     cost follows it: a piece at 7.30 yuan is 1 $, so 12 $ a dozen (12.34 $ at the 7.10 it was bought at). When no bank answers,
-     *     the invoice is received all the same, at the rate it was bought at, and is left to be fixed later.
-     * AR: مسح ليبل فاتورة مؤكدة من الطرفين يثبّت سعر البنك ذاك اليوم (7.30) كسعرها، وكلفة المادة تمشي وياه: القطعة بـ 7.30 يوان
-     *     تساوي 1 $، يعني 12 $ للدرزن (كانت 12.34 $ على سعر الشراء 7.10). وإذا ماكو بنك جاوب، الفاتورة تنستلم عادي على سعر الشراء،
-     *     وتبقى للتثبيت بعدين.
+     * EN: Scanning the label of an invoice receives it at its own rate (7.10), even when the bank's rate that day is 7.30,
+     *     so the item's cost stays 12.34 $ a dozen.
+     * AR: مسح ليبل الفاتورة يستلمها على سعرها (7.10)، حتى لو سعر البنك ذاك اليوم 7.30، فكلفة المادة تبقى 12.34 $ للدرزن.
      */
-    public function test_scanning_the_label_fixes_the_banks_rate(): void
+    public function test_scanning_the_label_keeps_the_invoices_rate(): void
     {
         Sanctum::actingAs($this->receiver());
         $this->bankAnswers(7.3);
-        $fixed = Invoice::factory()->purchase()->confirmed()->create(['exchange_rate' => 7.1, 'cbm_price' => 0]);
-        $line = InvoiceItem::factory()->create(['invoice_id' => $fixed->id, 'boxes_count' => 10, 'boxes_per_carton' => 1, 'carton_cbm' => 0, 'unit_cost' => 7.3, 'price' => 1752]);
+        $invoice = Invoice::factory()->purchase()->confirmed()->create(['exchange_rate' => 7.1, 'cbm_price' => 0]);
+        $line = InvoiceItem::factory()->create(['invoice_id' => $invoice->id, 'boxes_count' => 10, 'boxes_per_carton' => 1, 'carton_cbm' => 0, 'unit_cost' => 7.3, 'price' => 1752]);
+
+        $this->postJson('/api/v1/purchase-invoices/receive', ['barcode' => PurchaseLabelDocument::number($invoice)])->assertOk();
+
+        $this->assertSame(InvoiceStage::Received, $invoice->fresh()->stage);
+        $this->assertEqualsWithDelta(7.1, $invoice->fresh()->exchange_rate, 0.0001);
         $this->assertEqualsWithDelta(12.34, Item::query()->find($line->item_id)->cost_price, 0.001);
-
-        $this->postJson('/api/v1/purchase-invoices/receive', ['barcode' => PurchaseLabelDocument::number($fixed)])->assertOk();
-
-        $this->assertEqualsWithDelta(7.3, $fixed->fresh()->exchange_rate, 0.0001);
-        $this->assertNotNull($fixed->fresh()->exchange_rate_fixed_at);
-        $this->assertEqualsWithDelta(12, Item::query()->find($line->item_id)->cost_price, 0.001);
-
-        $this->bankAnswers(null);
-        $unfixed = Invoice::factory()->purchase()->create(['exchange_rate' => 7.1]);
-
-        $this->postJson('/api/v1/purchase-invoices/receive', ['barcode' => PurchaseLabelDocument::number($unfixed)])->assertOk();
-
-        $this->assertSame(InvoiceStage::Received, $unfixed->fresh()->stage);
-        $this->assertEqualsWithDelta(7.1, $unfixed->fresh()->exchange_rate, 0.0001);
-        $this->assertNull($unfixed->fresh()->exchange_rate_fixed_at);
     }
 
     private function bankAnswers(?float $rate): void

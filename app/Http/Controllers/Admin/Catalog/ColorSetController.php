@@ -85,19 +85,19 @@ class ColorSetController extends Controller
     }
 
     /**
-     * The sets that fill a packet of these pieces, for the purchase line's picker, each with its colors to copy into the line.
-     * Only names are shown, so any signed-in user may read them, like the other choices of the purchase form.
+     * The sets that fill a packet of these pieces, for the purchase line's picker, each with its colors to copy into the line;
+     * every set when no pieces are given, for the set a sets-entered invoice adds its next items in. Only names are shown, so any signed-in user may read them, like the other choices of the purchase form.
      */
     public function options(Request $request): JsonResponse
     {
         $filters = $request->validate([
-            'pieces' => ['required', 'integer'],
+            'pieces' => ['nullable', 'integer'],
             'search' => ['nullable', 'string', 'max:255'],
         ]);
 
         $sets = ColorSet::query()
             ->with('colors:id,name')
-            ->where('pieces', (int) $filters['pieces'])
+            ->when(filled($filters['pieces'] ?? null), fn ($query) => $query->where('pieces', (int) $filters['pieces']))
             ->when(filled($filters['search'] ?? null), fn ($query) => $query->whereLike('name', '%'.$filters['search'].'%', caseSensitive: false))
             ->orderBy('name')
             ->limit(50)

@@ -134,8 +134,6 @@ return [
         'merge_part_has_parts' => 'انفصلت أجزاء من هذا الجزء، فرجّعها إله أول.',
         'stage_cannot_advance' => 'هذه الفاتورة ما إلها مرحلة بعدها.',
         'on_the_way_needs_container' => 'الفاتورة ما بيها حاوية، فما تتحول ":stage". ضيفها لحاوية أول.',
-        'fixed_rate_needed' => 'ماكو بنك جاوب على سعر اليوان. اكتب سعر التثبيت بإيدك حتى تنستلم الفاتورة.',
-        'rate_cannot_be_fixed' => 'سعر الصرف يتثبت بس لفاتورة مستلمة بالعراق وسعرها بعده ما متثبت.',
         'initial_payment_cannot_change' => 'الدفعة الأولية ما تتعدل.',
         'initial_payment_cannot_be_deleted' => 'الدفعة الأولية ما تنحذف لحالها، تنحذف بس ويا فاتورتها.',
         'general_invoice_has_no_container' => 'بس فاتورة الشراء تنضاف لحاوية.',

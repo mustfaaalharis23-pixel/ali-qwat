@@ -62,9 +62,6 @@ class Invoice extends BaseModel
      */
     protected bool $costRatesChanged = false;
 
-    /** Whether the rate being saved is the fixed one, whose source is given, so it is not marked as typed by hand. */
-    protected bool $fixingExchangeRate = false;
-
     /**
      * Before every save, wherever it is saved from, a purchase invoice keeps its general description,
      * the invoice must have the type of its general description, only a purchase invoice has a supplier or a container,
@@ -94,17 +91,12 @@ class Invoice extends BaseModel
         });
 
         // Changing the price of one CBM, the dinar rate, or the yuan rate saves the lines again, so they keep their costs at the new rates.
-        // A yuan rate changed after the invoice was made is no longer the bank's, so it is marked as typed by hand, unless it is being
-        // fixed, which says where its rate came from. Until the rate is fixed, the rate the invoice was bought at follows it.
+        // A yuan rate changed after the invoice was made is no longer the bank's, so it is marked as typed by hand.
         static::saving(function (Invoice $invoice): void {
             $invoice->costRatesChanged = $invoice->exists && $invoice->isDirty(['cbm_price', 'dinar_rate', 'exchange_rate']);
 
-            if ($invoice->exists && $invoice->isDirty('exchange_rate') && ! $invoice->fixingExchangeRate) {
+            if ($invoice->exists && $invoice->isDirty('exchange_rate')) {
                 $invoice->exchange_rate_source = ExchangeRateSource::Manual;
-            }
-
-            if ($invoice->exchange_rate_fixed_at === null && $invoice->isPurchase()) {
-                $invoice->initial_exchange_rate = $invoice->exchange_rate;
             }
         });
 
@@ -176,25 +168,6 @@ class Invoice extends BaseModel
 
         $this->stage = $next;
         $this->save();
-    }
-
-    /**
-     * Fixes this purchase invoice's rate when its goods are received in Iraq: from now on every dollar of it (the lines' costs,
-     * the item's cost, the debt in dollars, and the exchange difference of its payoffs) is at this rate. The rate it was bought
-     * at stays in initial_exchange_rate.
-     */
-    public function fixExchangeRate(float $rate, ExchangeRateSource $source): void
-    {
-        $this->exchange_rate = $rate;
-        $this->exchange_rate_source = $source;
-        $this->exchange_rate_fixed_at = now();
-        $this->fixingExchangeRate = true;
-
-        try {
-            $this->save();
-        } finally {
-            $this->fixingExchangeRate = false;
-        }
     }
 
     /**
@@ -1020,8 +993,6 @@ class Invoice extends BaseModel
             'cbm_price' => 'float',
             'cbm_price_locked_at' => 'datetime',
             'exchange_rate' => 'float',
-            'initial_exchange_rate' => 'float',
-            'exchange_rate_fixed_at' => 'datetime',
             'amount_usd' => 'float',
             'amount_iqd' => 'float',
             'amount_cny' => 'float',

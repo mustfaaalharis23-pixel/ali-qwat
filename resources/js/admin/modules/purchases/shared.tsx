@@ -37,8 +37,8 @@ export interface PurchaseInvoiceRow {
     amount: number;
     paid_amount: number;
     remaining: number;
-    /** The rate the invoice was bought at; it stays when the rate is fixed on receiving the goods in Iraq. */
-    initial_exchange_rate: number | null;
+    /** Yuan in one dollar: everything of the invoice in dollars is worked out at it. */
+    exchange_rate: number | null;
     status: EnumValue | null;
     stage: EnumValue | null;
     awaited_confirmation: EnumValue | null;
@@ -46,7 +46,7 @@ export interface PurchaseInvoiceRow {
     deleted_at: string | null;
     print_url: string;
     label_url: string;
-    can: Abilities & { advance_stage: boolean; next_stage: EnumValue | null; confirm: boolean; revert_confirmation: boolean; fix_exchange_rate: boolean };
+    can: Abilities & { advance_stage: boolean; next_stage: EnumValue | null; confirm: boolean; revert_confirmation: boolean; change_exchange_rate: boolean };
 }
 
 /** Money of the suppliers is in Chinese yuan. */
@@ -57,14 +57,14 @@ export const SHOW_DINARS: boolean = false;
 export const dinars = (value: number | string | null | undefined) => (value === null || value === undefined || value === '' ? '—' : `${number(value, 0)} IQD`);
 
 /**
- * How far the fixed rate is from the rate the invoice was bought at, as a card that catches the eye: more yuan in a dollar makes
- * the goods cheaper in dollars (green, down), fewer makes them dearer (red, up). The yuan amount stays the same at both rates.
+ * How far a new rate is from the invoice's current one, as a card that catches the eye: more yuan in a dollar makes the goods
+ * cheaper in dollars (green, down), fewer makes them dearer (red, up). The yuan amount stays the same at both rates.
  */
-export function RateDifference({ initial, fixed, amount }: { initial: number | null; fixed: number | null; amount: number }) {
+export function RateDifference({ current, next, amount }: { current: number | null; next: number | null; amount: number }) {
     const t = useT();
-    if (initial === null || initial <= 0 || fixed === null || !(fixed > 0)) return null;
-    const before = amount / initial;
-    const after = amount / fixed;
+    if (current === null || current <= 0 || next === null || !(next > 0)) return null;
+    const before = amount / current;
+    const after = amount / next;
     const saved = Math.round((before - after) * 100) / 100;
     const mood = saved > 0 ? 'cheaper' : saved < 0 ? 'dearer' : 'same';
     const style = {
@@ -92,11 +92,11 @@ export function RateDifference({ initial, fixed, amount }: { initial: number | n
             </p>
             <p className="mt-0.5 text-xs text-muted">{t(key('in_dollars'))}</p>
             <div className="mt-2 flex items-center gap-2 rounded-lg bg-surface/70 p-2">
-                {side(t(key('initial')), initial, before, false)}
+                {side(t(key('current')), current, before, false)}
                 <ArrowRight className={cn('size-5 shrink-0 rtl:rotate-180', style.text)} />
-                {side(t(key('fixed')), fixed, after, true)}
+                {side(t(key('new')), next, after, true)}
             </div>
-            <p className={cn('mt-2 text-xs', style.text)}>{t(key(`${mood}_hint`), { difference: `\u2066${number(Math.abs(fixed - initial), 5)}\u2069` })}</p>
+            <p className={cn('mt-2 text-xs', style.text)}>{t(key(`${mood}_hint`), { difference: `\u2066${number(Math.abs(next - current), 5)}\u2069` })}</p>
         </div>
     );
 }

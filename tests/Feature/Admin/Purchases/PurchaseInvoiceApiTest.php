@@ -7,8 +7,6 @@ use App\Enums\InvoiceStage;
 use App\Enums\InvoiceStatus;
 use App\Invoices\FetchDollarRate;
 use App\Invoices\FetchMerchantsBankDollarRate;
-use App\Invoices\TransferToChina;
-use App\Metrics\Period;
 use App\Models\Batch;
 use App\Models\Color;
 use App\Models\Container;
@@ -441,124 +439,71 @@ class PurchaseInvoiceApiTest extends TestCase
     }
 
     /**
-     * EN: Moving an invoice on the way to "Received in Iraq" fixes the bank's rate of that day (7.30) as the invoice's rate, and keeps
-     *     the rate it was bought at (7.10). The line's dollar cost and the payoff's exchange difference follow the fixed rate: a piece
-     *     at 7.30 yuan is 1 $, and 1,752 yuan that cost 250.29 $ from the yuan box are worth 240 $ at 7.30, a loss of 10.29 $.
-     * AR: نقل فاتورة بالطريق لـ "تم الاستلام في العراق" يثبّت سعر البنك ذاك اليوم (7.30) كسعر الفاتورة، ويبقي سعر الشراء (7.10) محفوظ.
-     *     كلفة البند بالدولار وفرق صرف التسديد يمشون على سعر التثبيت: القطعة بـ 7.30 يوان تساوي 1 $، و1,752 يوان كلفت 250.29 $
-     *     من صندوق اليوان تسوه 240 $ على 7.30، يعني خسارة 10.29 $.
+     * EN: Moving an invoice on the way to "Received in Iraq" keeps its rate (7.10) and asks for no other one, even when the bank's
+     *     rate that day is 7.30.
+     * AR: نقل فاتورة بالطريق لـ "تم الاستلام في العراق" يخلي سعرها مثل ما هو (7.10) وما يطلب سعر ثاني، حتى لو سعر البنك ذاك اليوم 7.30.
      */
-    public function test_receiving_in_iraq_fixes_the_banks_rate_and_the_costs_follow_it(): void
+    public function test_receiving_in_iraq_keeps_the_invoices_rate(): void
     {
         $this->bankAnswers(7.3);
         $invoice = $this->invoiceOnTheWay();
-        (new TransferToChina)->handle(User::factory()->create(['is_super' => true]), 1000, 7000, '2026-11-05');
-        Payoff::create(['invoice_id' => $invoice->id, 'amount' => 1752, 'date' => '2026-11-10']);
         $this->actingAs($this->userWith('invoice.view', 'invoice.update'));
 
         $this->postJson("/admin-api/purchase-invoices/{$invoice->id}/advance-stage")->assertOk();
 
-        $invoice->refresh();
-        $this->assertSame(InvoiceStage::Received, $invoice->stage);
-        $this->assertEqualsWithDelta(7.3, $invoice->exchange_rate, 0.0001);
-        $this->assertEqualsWithDelta(7.1, $invoice->initial_exchange_rate, 0.0001);
-        $this->assertSame(ExchangeRateSource::AgriculturalBankOfChina, $invoice->exchange_rate_source);
-        $this->assertNotNull($invoice->exchange_rate_fixed_at);
-        $this->assertEqualsWithDelta(1.0, $invoice->items()->sole()->unit_cost_usd, 0.0001);
-        $this->assertEqualsWithDelta(240, $invoice->amount_usd, 0.01);
-        $this->assertEqualsWithDelta(-10.29, Payoff::exchangeDifference(new Period(null, null)), 0.001);
-    }
-
-    /**
-     * EN: The fixed rate is the bank's, unless a user allowed to change the rate types another one, which is saved as typed by hand.
-     *     A rate typed by a user without that permission is ignored, and the bank's is fixed.
-     * AR: سعر التثبيت هو سعر البنك، إلا إذا اليوزر اللي عنده صلاحية تعديل السعر كتب غيره، فينحفظ كيدوي.
-     *     والسعر اللي يكتبه يوزر ما عنده الصلاحية ينهمل، وينثبت سعر البنك.
-     */
-    public function test_a_user_allowed_to_change_the_rate_types_the_fixed_rate(): void
-    {
-        $this->bankAnswers(7.3);
-        $typedByHand = $this->invoiceOnTheWay();
-        $notAllowed = $this->invoiceOnTheWay();
-
-        $this->actingAs($this->userWith('invoice.view', 'invoice.update', 'invoice.edit_exchange_rate'))
-            ->postJson("/admin-api/purchase-invoices/{$typedByHand->id}/advance-stage", ['exchange_rate' => 7.5])->assertOk();
-        $this->actingAs($this->userWith('invoice.view', 'invoice.update'))
-            ->postJson("/admin-api/purchase-invoices/{$notAllowed->id}/advance-stage", ['exchange_rate' => 7.5])->assertOk();
-
-        $this->assertEqualsWithDelta(7.5, $typedByHand->fresh()->exchange_rate, 0.0001);
-        $this->assertSame(ExchangeRateSource::Manual, $typedByHand->fresh()->exchange_rate_source);
-        $this->assertEqualsWithDelta(7.3, $notAllowed->fresh()->exchange_rate, 0.0001);
-        $this->assertSame(ExchangeRateSource::AgriculturalBankOfChina, $notAllowed->fresh()->exchange_rate_source);
-    }
-
-    /**
-     * EN: When no bank answers, the invoice is not received without a typed rate: it is refused on the rate, and stays on the way
-     *     at the rate it was bought at. A rate typed then, by any user, is fixed as typed by hand.
-     * AR: إذا ماكو بنك جاوب، الفاتورة ما تنستلم بلا سعر مكتوب: تنرفض على السعر، وتبقى بالطريق على سعر الشراء.
-     *     والسعر اللي ينكتب ساعتها، من أي يوزر، ينثبت كيدوي.
-     */
-    public function test_with_no_bank_answer_the_fixed_rate_is_typed(): void
-    {
-        $this->bankAnswers(null);
-        $invoice = $this->invoiceOnTheWay();
-        $this->actingAs($this->userWith('invoice.view', 'invoice.update'));
-
-        $this->postJson("/admin-api/purchase-invoices/{$invoice->id}/advance-stage")->assertJsonValidationErrors('exchange_rate');
-        $this->assertSame(InvoiceStage::OnTheWay, $invoice->fresh()->stage);
-        $this->assertEqualsWithDelta(7.1, $invoice->fresh()->exchange_rate, 0.0001);
-        $this->assertNull($invoice->fresh()->exchange_rate_fixed_at);
-
-        $this->postJson("/admin-api/purchase-invoices/{$invoice->id}/advance-stage", ['exchange_rate' => 7.4])->assertOk();
         $this->assertSame(InvoiceStage::Received, $invoice->fresh()->stage);
-        $this->assertEqualsWithDelta(7.4, $invoice->fresh()->exchange_rate, 0.0001);
-        $this->assertSame(ExchangeRateSource::Manual, $invoice->fresh()->exchange_rate_source);
+        $this->assertEqualsWithDelta(7.1, $invoice->fresh()->exchange_rate, 0.0001);
     }
 
     /**
-     * EN: An invoice received in Iraq without a fixed rate (no bank answered when its label was scanned) is fixed later with
-     *     "Fix the exchange rate", at the bank's rate. An invoice already fixed, or not received yet, is refused.
-     * AR: فاتورة مستلمة بالعراق بلا سعر تثبيت (ماكو بنك جاوب وقت مسح الليبل) تتثبت بعدين بـ "تثبيت سعر الصرف" على سعر البنك.
-     *     والفاتورة المثبتة، أو اللي بعدها ما مستلمة، تنرفض.
+     * EN: A user allowed to change the rate changes it at any time, even on an invoice both sides confirmed, received in Iraq and made
+     *     days ago. The supplier's 1,728 yuan stay as they are, and everything in dollars follows the new rate: from 7.20 to 6, a piece
+     *     at 7.20 yuan is 1.20 $ instead of 1 $, the invoice 288 $ instead of 240 $, and the item's dozen 14.40 $. The rate is saved
+     *     as typed by hand.
+     * AR: اليوزر اللي عنده صلاحية تعديل سعر الصرف يغيره بأي وقت، حتى لفاتورة مؤكدة من الطرفين ومستلمة بالعراق ومسوية من أيام.
+     *     يوان المورد (1,728) يبقى مثل ما هو، وكل شي بالدولار يمشي على السعر الجديد: من 7.20 لـ 6، القطعة بـ 7.20 يوان تصير 1.20 $
+     *     بدل 1 $، والفاتورة 288 $ بدل 240 $، ودرزن المادة 14.40 $. والسعر ينحفظ كمكتوب باليد.
      */
-    public function test_a_received_invoice_without_a_fixed_rate_is_fixed_later(): void
+    public function test_the_rate_is_changed_at_any_time_and_the_item_cost_follows_it(): void
     {
-        $this->bankAnswers(7.3);
-        $received = $this->invoiceOnTheWay();
-        $received->forceFill(['stage' => InvoiceStage::Received])->save();
-        $onTheWay = $this->invoiceOnTheWay();
+        $invoice = Invoice::factory()->purchase()->confirmed()->create([
+            'exchange_rate' => 7.2,
+            'exchange_rate_source' => ExchangeRateSource::AgriculturalBankOfChina,
+            'cbm_price' => 0,
+            'stage' => InvoiceStage::Received,
+            'created_at' => now()->subDays(5),
+        ]);
+        $line = InvoiceItem::factory()->create(['invoice_id' => $invoice->id, 'boxes_count' => 10, 'pieces_per_packet' => 24, 'boxes_per_carton' => 1, 'carton_cbm' => 0, 'unit_cost' => 7.2, 'price' => 1728]);
+        $this->actingAs($this->userWith('invoice.view', 'invoice.edit_exchange_rate'));
+
+        $this->postJson("/admin-api/purchase-invoices/{$invoice->id}/exchange-rate", ['exchange_rate' => 6])->assertOk();
+
+        $invoice->refresh();
+        $this->assertEqualsWithDelta(6, $invoice->exchange_rate, 0.0001);
+        $this->assertSame(ExchangeRateSource::Manual, $invoice->exchange_rate_source);
+        $this->assertEqualsWithDelta(1728, $invoice->amount, 0.001);
+        $this->assertEqualsWithDelta(288, $invoice->amount_usd, 0.001);
+        $this->assertEqualsWithDelta(1.2, $line->fresh()->unit_cost_usd, 0.0001);
+        $this->assertEqualsWithDelta(14.4, $line->item->fresh()->cost_price, 0.0001);
+    }
+
+    /**
+     * EN: A user without the permission to change the rate cannot change it, even one allowed to edit the invoice.
+     * AR: اليوزر اللي ما عنده صلاحية تعديل سعر الصرف ما يكدر يغيره، حتى لو عنده صلاحية تعديل الفاتورة.
+     */
+    public function test_only_a_user_allowed_to_change_the_rate_changes_it(): void
+    {
+        $invoice = Invoice::factory()->purchase()->create(['exchange_rate' => 7.2]);
         $this->actingAs($this->userWith('invoice.view', 'invoice.update'));
 
-        $this->postJson("/admin-api/purchase-invoices/{$received->id}/fix-exchange-rate")->assertOk();
-        $this->assertEqualsWithDelta(7.3, $received->fresh()->exchange_rate, 0.0001);
-        $this->assertNotNull($received->fresh()->exchange_rate_fixed_at);
+        $this->postJson("/admin-api/purchase-invoices/{$invoice->id}/exchange-rate", ['exchange_rate' => 6])->assertForbidden();
 
-        $this->postJson("/admin-api/purchase-invoices/{$received->id}/fix-exchange-rate")->assertJsonValidationErrors('exchange_rate');
-        $this->postJson("/admin-api/purchase-invoices/{$onTheWay->id}/fix-exchange-rate")->assertJsonValidationErrors('exchange_rate');
+        $this->assertEqualsWithDelta(7.2, $invoice->fresh()->exchange_rate, 0.0001);
     }
 
     /**
-     * EN: Until the rate is fixed, correcting the invoice's rate corrects the rate it was bought at too. Once it is fixed, a change of
-     *     the rate leaves the rate it was bought at as it was.
-     * AR: لحد ما يتثبت السعر، تصحيح سعر الفاتورة يصحح سعر الشراء وياه. وبعد التثبيت، تغيير السعر يخلي سعر الشراء مثل ما هو.
-     */
-    public function test_the_rate_it_was_bought_at_follows_corrections_until_the_rate_is_fixed(): void
-    {
-        $invoice = $this->invoiceOnTheWay();
-
-        $invoice->update(['exchange_rate' => 7.2]);
-        $this->assertEqualsWithDelta(7.2, $invoice->fresh()->initial_exchange_rate, 0.0001);
-
-        $invoice->fixExchangeRate(7.3, ExchangeRateSource::AgriculturalBankOfChina);
-        $invoice->update(['exchange_rate' => 7.4]);
-
-        $this->assertEqualsWithDelta(7.4, $invoice->fresh()->exchange_rate, 0.0001);
-        $this->assertEqualsWithDelta(7.2, $invoice->fresh()->initial_exchange_rate, 0.0001);
-    }
-
-    /**
-     * EN: A purchase invoice on the way in a container, bought at 7.10 yuan for a dollar, of one line of 1,752 yuan at 7.30 yuan a piece.
-     * AR: فاتورة شراء بالطريق بحاوية، انشترت على 7.10 يوان للدولار، ببند واحد بـ 1,752 يوان، القطعة بـ 7.30 يوان.
+     * EN: A purchase invoice on the way in a container, at 7.10 yuan for a dollar, of one line of 1,752 yuan at 7.30 yuan a piece.
+     * AR: فاتورة شراء بالطريق بحاوية، على 7.10 يوان للدولار، ببند واحد بـ 1,752 يوان، القطعة بـ 7.30 يوان.
      */
     private function invoiceOnTheWay(): Invoice
     {

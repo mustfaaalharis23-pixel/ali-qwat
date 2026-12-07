@@ -73,6 +73,9 @@ interface ColorSetOption extends SearchOption {
     colors: { color_id: number; color: string; pieces: number }[];
 }
 
+/** The pieces a set fills a packet with: the sum of its colors' pieces. */
+const setPieces = (set: ColorSetOption) => set.colors.reduce((sum, color) => sum + color.pieces, 0);
+
 /** Whether the line's colors are exactly the set's: the same colors, each with the same pieces. */
 const isMixOf = (colors: { color_id: number | null; pieces: string }[], set: ColorSetOption) =>
     colors.length === set.colors.length && set.colors.every((color) => colors.some((row) => row.color_id === color.color_id && Math.abs(toNumber(row.pieces) - color.pieces) <= 0.0001));
@@ -418,6 +421,7 @@ function LineCard({
     canViewCostPrice,
     canRemove,
     setsMode,
+    chosenSet,
     onChange,
     onRemove,
     onAddSet,
@@ -430,6 +434,8 @@ function LineCard({
     canRemove: boolean;
     /** The invoice's colors are entered by ready sets only: the line chooses one set in place of typing colors. */
     setsMode: boolean;
+    /** By sets, the set chosen above the lines: an item chosen in this line takes it when it fits the item's packet. */
+    chosenSet: ColorSetOption | null;
     onChange: (line: LineState) => void;
     onRemove: () => void;
     /** Adds a line after this one for another set of the same item. */
@@ -460,25 +466,39 @@ function LineCard({
         onChange(sync ? syncQuantity(next) : next);
     };
 
-    /** Writes a ready set's colors in place of the line's; a color the saved line already had keeps its row. */
+    /** A ready set's colors as the line's rows; a color the saved line already had keeps its row. */
+    const colorsOfSet = (set: ColorSetOption): ColorRow[] =>
+        set.colors.map((color) => ({
+            key: newKey(),
+            id: line.colors.find((row) => row.color_id === color.color_id)?.id,
+            color_id: color.color_id,
+            color_label: color.color,
+            pieces: String(color.pieces),
+        }));
+
+    /** Writes a ready set's colors in place of the line's. */
     const applyColorSet = (set: ColorSetOption) => {
-        update({
-            colors: set.colors.map((color) => ({
-                key: newKey(),
-                id: line.colors.find((row) => row.color_id === color.color_id)?.id,
-                color_id: color.color_id,
-                color_label: color.color,
-                pieces: String(color.pieces),
-            })),
-        });
+        update({ colors: colorsOfSet(set) });
         setColorSetPicks((picks) => picks + 1);
     };
 
+    /**
+     * Chooses the line's item, with its packet when the item has one. By sets, a line with no colors yet takes the set chosen above
+     * the lines when it fits the packet; an item without a packet takes the set's pieces as its packet.
+     */
     const chooseItem = async (descriptionId: number | null, label: string | null) => {
         if (descriptionId === null) return update({ specific_description_id: null, description_label: null, item_packet: null });
         const facts = await client.fetchQuery(factsQuery(descriptionId)).catch(() => null);
         const packet = facts?.pieces_per_packet ?? null;
-        update({ specific_description_id: descriptionId, description_label: label, item_packet: packet, ...(packet !== null ? { pieces_per_packet: String(packet) } : {}) }, packet !== null);
+        const changes: Partial<LineState> = { specific_description_id: descriptionId, description_label: label, item_packet: packet, ...(packet !== null ? { pieces_per_packet: String(packet) } : {}) };
+        if (setsMode && chosenSet && line.colors.length === 0) {
+            const typed = packet ?? (toNumber(line.pieces_per_packet) > 0 ? toNumber(line.pieces_per_packet) : null);
+            if (typed === null || typed === setPieces(chosenSet)) {
+                changes.colors = colorsOfSet(chosenSet);
+                changes.pieces_per_packet = String(setPieces(chosenSet));
+            }
+        }
+        update(changes, changes.pieces_per_packet !== undefined);
     };
 
     // The facts under the fields, following the typing, as the panel's form shows them.
@@ -530,6 +550,13 @@ function LineCard({
         ...(line.colors.length > 0 ? [<span key="colors" className="block">{line.colors.map((color) => `${color.color_label ?? '—'} × ${number(toNumber(color.pieces))}`).join(' · ')}</span>] : []),
         ...(line.colors.length > 0 && setOptions && !matchedSet ? [<span key="free" className="block text-warning">{t('filament/resources/purchase_invoice.color_entry.not_a_set')}</span>] : []),
         ...(setOptions && setOptions.data.length === 0 ? [<span key="none" className="block text-warning">{t('filament/resources/purchase_invoice.color_entry.no_sets', { pieces: number(packet) })}</span>] : []),
+        ...(chosenSet && line.specific_description_id !== null && line.colors.length === 0 && packet > 0 && packet !== setPieces(chosenSet)
+            ? [
+                  <span key="fit" className="block text-warning">
+                      {t('filament/resources/purchase_invoice.color_entry.set_not_fit', { set: chosenSet.label, set_pieces: number(setPieces(chosenSet)), pieces: number(packet) })}
+                  </span>,
+              ]
+            : []),
     ];
 
     return (
@@ -959,6 +986,8 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
     const setLine = (index: number, line: LineState) => form.set('items', values.items.map((other, position) => (position === index ? line : other)));
 
     const [colorEntry, setColorEntry] = useState<ColorEntry>(rememberedColorEntry);
+    /** By sets, the set the next chosen items are added with. */
+    const [chosenSet, setChosenSet] = useState<ColorSetOption | null>(null);
     const chooseColorEntry = (entry: ColorEntry) => {
         setColorEntry(entry);
         try {
@@ -1200,7 +1229,36 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
                             </div>
                         )}
                     </div>
-                    {!choosingEntry && colorEntry === 'sets' && <p className="text-xs text-muted">{t('filament/resources/purchase_invoice.color_entry.hint')}</p>}
+                    {!choosingEntry && colorEntry === 'sets' && (
+                        <Card className="border-accent/40">
+                            <CardBody className="space-y-2">
+                                <Field
+                                    label={t('filament/resources/purchase_invoice.color_entry.current_set')}
+                                    hint={
+                                        chosenSet
+                                            ? t('filament/resources/purchase_invoice.color_entry.current_set_packet', {
+                                                  pieces: number(setPieces(chosenSet)),
+                                                  colors: chosenSet.colors.map((color) => `${color.color} × ${number(color.pieces)}`).join(' · '),
+                                              })
+                                            : t('filament/resources/purchase_invoice.color_entry.current_set_hint')
+                                    }
+                                    className="max-w-xl"
+                                >
+                                    {(id) => (
+                                        <SearchSelect
+                                            id={id}
+                                            endpoint="/purchase-invoices/color-set-options"
+                                            value={chosenSet?.value ?? null}
+                                            initialLabel={chosenSet?.label}
+                                            placeholder={t('filament/resources/purchase_invoice.actions.choose_color_set')}
+                                            onChange={(_, option) => setChosenSet(option ? (option as ColorSetOption) : null)}
+                                        />
+                                    )}
+                                </Field>
+                                <p className="text-xs text-muted">{t('filament/resources/purchase_invoice.color_entry.hint')}</p>
+                            </CardBody>
+                        </Card>
+                    )}
                     {choosingEntry && <EntryChoice onFill={fillFromExcel} onManual={() => setEnteringByHand(true)} />}
                     {!choosingEntry && values.items.map((line, index) => (
                         <LineCard
@@ -1212,6 +1270,7 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
                             canViewCostPrice={canViewCostPrice}
                             canRemove={values.items.length > 1}
                             setsMode={colorEntry === 'sets'}
+                            chosenSet={colorEntry === 'sets' ? chosenSet : null}
                             onChange={(next) => setLine(index, next)}
                             onRemove={() => form.set('items', values.items.filter((_, position) => position !== index))}
                             onAddSet={() => addSetLine(index)}

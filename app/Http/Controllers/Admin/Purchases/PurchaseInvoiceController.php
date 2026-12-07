@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Admin\Purchases;
 
 use App\Enums\ExchangeRateSource;
-use App\Enums\InvoiceStage;
 use App\Http\Controllers\Admin\Concerns\ListsRecords;
 use App\Http\Controllers\Admin\Purchases\Concerns\StoresUploads;
 use App\Http\Controllers\Controller;
@@ -31,7 +30,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -185,24 +183,14 @@ class PurchaseInvoiceController extends Controller
     }
 
     /**
-     * Moves the invoice to its next stage, one step forward, for a user allowed to edit it. Received in Iraq fixes its rate
-     * at the same time (see fixedRate()), so the goods are never received without it when a bank answers or a rate is typed.
+     * Moves the invoice to its next stage, one step forward, for a user allowed to edit it.
      */
-    public function advanceStage(Request $request, int $invoice): JsonResponse
+    public function advanceStage(int $invoice): JsonResponse
     {
         $record = $this->find($invoice);
         Gate::authorize('update', $record);
 
-        if ($record->stage?->next() === InvoiceStage::Received) {
-            [$rate, $source] = $this->fixedRate($request);
-
-            DB::transaction(function () use ($record, $rate, $source): void {
-                $record->advanceStage();
-                $record->fixExchangeRate($rate, $source);
-            });
-        } else {
-            $record->advanceStage();
-        }
+        $record->advanceStage();
 
         return response()->json([
             'message' => __('filament/resources/purchase_invoice.actions.advance_stage.done', ['stage' => $record->stage->getLabel()]),
@@ -210,72 +198,22 @@ class PurchaseInvoiceController extends Controller
     }
 
     /**
-     * The bank's yuan rate a received invoice is fixed at, as the windows that fix it show it before it is saved, and whether
-     * the user may type another one (the rate permission, or no bank answered).
+     * Changes the invoice's yuan rate at any time, confirmed, received or not, for a user allowed to change the rate. The supplier's
+     * yuan stay; the lines, the item's cost and everything in dollars follow the new rate, which is saved as typed by hand.
      */
-    public function bankRate(): JsonResponse
-    {
-        Gate::authorize('viewAny', Invoice::class);
-
-        $bank = PurchaseInvoiceRequest::bankRate();
-        $source = $bank['source'] === null ? null : ExchangeRateSource::from((string) $bank['source']);
-
-        return response()->json([
-            'rate' => $bank['rate'],
-            'source' => PurchaseInvoiceResource::enum($source ?? ExchangeRateSource::Manual),
-            'can_change' => $bank['rate'] === null || Gate::allows('editExchangeRate', Invoice::class),
-        ]);
-    }
-
-    /**
-     * Fixes the rate of an invoice received in Iraq without one: its label was scanned when no bank answered.
-     *
-     * @throws ValidationException when the invoice is not received yet, or its rate is already fixed.
-     */
-    public function fixExchangeRate(Request $request, int $invoice): JsonResponse
+    public function changeExchangeRate(Request $request, int $invoice): JsonResponse
     {
         $record = $this->find($invoice);
-        Gate::authorize('update', $record);
+        abort_if($record->trashed(), 404);
+        Gate::authorize('view', $record);
+        Gate::authorize('editExchangeRate', Invoice::class);
 
-        if ($record->stage !== InvoiceStage::Received || $record->exchange_rate_fixed_at !== null) {
-            throw ValidationException::withMessages([
-                'exchange_rate' => __('invoices.validation.rate_cannot_be_fixed'),
-            ]);
-        }
-
-        [$rate, $source] = $this->fixedRate($request);
-        $record->fixExchangeRate($rate, $source);
+        $rate = (float) $request->validate(['exchange_rate' => ['required', 'numeric', 'gt:0']])['exchange_rate'];
+        $record->update(['exchange_rate' => $rate]);
 
         return response()->json([
-            'message' => __('filament/resources/purchase_invoice.actions.fix_exchange_rate.done', ['rate' => $rate]),
+            'message' => __('filament/resources/purchase_invoice.actions.change_exchange_rate.done', ['rate' => $rate]),
         ]);
-    }
-
-    /**
-     * The rate an invoice is fixed at when its goods are received in Iraq, by the rule of the create page: the bank's, unless
-     * a user allowed to change the rate typed another one; when no bank answers, the rate any user types. A typed rate is manual.
-     *
-     * @return array{float, ExchangeRateSource}
-     *
-     * @throws ValidationException when no bank answers and no rate was typed.
-     */
-    private function fixedRate(Request $request): array
-    {
-        $typed = $request->validate(['exchange_rate' => ['nullable', 'numeric', 'gt:0']])['exchange_rate'] ?? null;
-        $bank = PurchaseInvoiceRequest::bankRate();
-        $mayType = $bank['rate'] === null || Gate::allows('editExchangeRate', Invoice::class);
-
-        if ($typed !== null && $mayType && (float) $typed !== (float) $bank['rate']) {
-            return [(float) $typed, ExchangeRateSource::Manual];
-        }
-
-        if ($bank['rate'] === null) {
-            throw ValidationException::withMessages([
-                'exchange_rate' => __('invoices.validation.fixed_rate_needed'),
-            ]);
-        }
-
-        return [(float) $bank['rate'], ExchangeRateSource::from((string) $bank['source'])];
     }
 
     /**
