@@ -1,1 +1,0 @@
-import{ft as e,ht as t}from"./ui-DZtBfgNj.js";function n(){return t({queryKey:[`sales-abilities`],queryFn:()=>e.get(`/sales/abilities`),staleTime:6e4}).data}export{n as t};

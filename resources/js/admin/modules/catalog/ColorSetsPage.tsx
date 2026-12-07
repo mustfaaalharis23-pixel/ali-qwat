@@ -1,10 +1,11 @@
-import { useState } from 'react';
-import { CircleAlert, CircleCheck, CircleX, Plus, Trash2 } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { CircleAlert, CircleCheck, CircleX, Palette, Plus, Trash2 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { cn, number } from '../../lib/format';
 import { useCreateAnother, useForm, useSave } from '../../lib/form';
 import { useT } from '../../lib/i18n';
 import { CreateAnotherButton } from '../../components/CreateAnotherButton';
+import { QuickCreate } from '../../components/QuickCreate';
 import { Badge, Button, Field, Input, Modal } from '../../components/ui';
 import { DataTable } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -56,7 +57,7 @@ function SetColors({ colors }: { colors: SetColor[] }) {
     );
 }
 
-function ColorSetForm({ set, onClose }: { set: ColorSet | null; onClose: () => void }) {
+function ColorSetForm({ set, canCreateColors, onClose }: { set: ColorSet | null; canCreateColors: boolean; onClose: () => void }) {
     const t = useT();
     const another = useCreateAnother();
     const [packet, setPacket] = useState(set?.pieces ?? PACKET_SIZES[0]);
@@ -77,6 +78,11 @@ function ColorSetForm({ set, onClose }: { set: ColorSet | null; onClose: () => v
 
     const rows = form.values.colors;
     const setRows = (colors: ColorRow[]) => form.set('colors', colors);
+    /** A color added from here fills the first row with no color yet, or comes in a new row. */
+    const pickNewColor = (option: { value: number; label: string }) => {
+        const empty = rows.find((row) => row.color_id === null);
+        setRows(empty ? rows.map((row) => (row.key === empty.key ? { ...row, color_id: option.value, color_label: option.label } : row)) : [...rows, { ...emptyRow(), color_id: option.value, color_label: option.label }]);
+    };
     const pieces = rows.reduce((sum, row) => sum + (Number(row.pieces) || 0), 0);
     const left = packet - pieces;
     const [tone, icon, status] =
@@ -167,6 +173,19 @@ function ColorSetForm({ set, onClose }: { set: ColorSet | null; onClose: () => v
                         <Button size="sm" icon={<Plus className="size-4" />} disabled={left <= 0} onClick={() => setRows([...rows, emptyRow()])}>
                             {t('filament/resources/purchase_invoice.actions.add_color')}
                         </Button>
+                        {canCreateColors && (
+                            <QuickCreate
+                                endpoint="/colors"
+                                title={t('admin/purchases.form.new_color')}
+                                label={t('filament/resources/color.fields.name')}
+                                onCreated={pickNewColor}
+                                trigger={(open) => (
+                                    <Button size="sm" variant="ghost" icon={<Palette className="size-4" />} onClick={open}>
+                                        {t('admin/purchases.form.new_color')}
+                                    </Button>
+                                )}
+                            />
+                        )}
                         <Badge tone={tone} icon={icon}>
                             {status}
                         </Badge>
@@ -182,6 +201,8 @@ export function ColorSetsPage() {
     const t = useT();
     const [editing, setEditing] = useState<ColorSet | null | undefined>(undefined);
     const actions = useRecordActions<ColorSet>('/color-sets', { label: (set) => set.name });
+    /** Whether the user may add a color from the set's form; the list answers it with its abilities. */
+    const canCreateColors = useRef(false);
 
     return (
         <>
@@ -189,13 +210,17 @@ export function ColorSetsPage() {
             <DataTable<ColorSet>
                 endpoint="/color-sets"
                 trashed
-                toolbar={(response) =>
-                    (response?.can as { create?: boolean } | undefined)?.create && (
-                        <Button variant="primary" size="sm" icon={<Plus className="size-4" />} onClick={() => setEditing(null)}>
-                            {t('admin.actions.new')}
-                        </Button>
-                    )
-                }
+                toolbar={(response) => {
+                    const can = response?.can as { create?: boolean; create_colors?: boolean } | undefined;
+                    canCreateColors.current = Boolean(can?.create_colors);
+                    return (
+                        can?.create && (
+                            <Button variant="primary" size="sm" icon={<Plus className="size-4" />} onClick={() => setEditing(null)}>
+                                {t('admin.actions.new')}
+                            </Button>
+                        )
+                    );
+                }}
                 defaultSort={{ column: 'name', direction: 'asc' }}
                 columns={[
                     {
@@ -214,7 +239,7 @@ export function ColorSetsPage() {
                 ]}
                 rowActions={(set) => actions.items(set, { edit: () => setEditing(set) })}
             />
-            {editing !== undefined && <ColorSetForm set={editing} onClose={() => setEditing(undefined)} />}
+            {editing !== undefined && <ColorSetForm set={editing} canCreateColors={canCreateColors.current} onClose={() => setEditing(undefined)} />}
             {actions.dialogs}
         </>
     );

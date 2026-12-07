@@ -35,7 +35,8 @@ export function Modal({ open, onClose, title, description, children, footer, siz
     return (
         <dialog
             ref={ref}
-            onClose={onClose}
+            // React passes a nested dialog's close up to this one; only its own close closes it.
+            onClose={(event) => event.target === ref.current && onClose()}
             onClick={(event) => event.target === ref.current && onClose()}
             className={cn('m-auto w-[calc(100%-2rem)] rounded-2xl border border-line bg-surface p-0 text-ink shadow-[var(--shadow-pop)] backdrop:bg-transparent', widths[size])}
         >

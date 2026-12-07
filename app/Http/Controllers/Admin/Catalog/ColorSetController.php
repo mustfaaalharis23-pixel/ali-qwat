@@ -37,7 +37,7 @@ class ColorSetController extends Controller
         );
 
         return ColorSetResource::collection($sets)->additional([
-            'can' => ['create' => Gate::allows('create', ColorSet::class)],
+            'can' => ['create' => Gate::allows('create', ColorSet::class), 'create_colors' => Gate::allows('create', Color::class)],
         ]);
     }
 
