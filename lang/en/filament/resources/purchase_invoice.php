@@ -57,6 +57,16 @@ return [
         'out_of_range' => 'This number does not make sense. Type the thousands in 100 dollars, for example 180 (not 1800)',
         'invalid' => 'Type the thousands of dinars in 100 dollars, between :min and :max. For example, 180 means 1 $ = 1,800 IQD',
     ],
+    'rate_history' => [
+        'title' => 'Exchange rate history',
+        'changes' => 'Changes: :count',
+        'ups' => 'Up :count',
+        'downs' => 'Down :count',
+        'never_changed' => 'It has not changed since the invoice was made.',
+        'start' => 'Rate when made',
+        'from' => 'was :rate',
+        'hint' => 'A rate going up means a dollar buys more yuan, so the goods cost us fewer dollars. Going down is the opposite.',
+    ],
     'rates' => [
         'current' => 'Current rate',
         'new' => 'New rate',

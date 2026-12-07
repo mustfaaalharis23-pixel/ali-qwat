@@ -502,6 +502,34 @@ class PurchaseInvoiceApiTest extends TestCase
     }
 
     /**
+     * EN: The invoice's page shows every change of its rate, from the rate it was made at, with who changed it and how many times it went
+     *     up and down: made at 7.10 by its maker, then 7.30 (up), 7.20 (down) and 7.25 (up), so 2 ups and 1 down. Saving the invoice
+     *     without changing its rate, such as its notes, is not a change.
+     * AR: صفحة الفاتورة تبين كل تغيير بسعرها، من السعر اللي انسوت عليه، ويا منو غيره، وكم مرة صعد ونزل: انسوت على 7.10 من اللي سواها،
+     *     وبعدين 7.30 (صعود)، 7.20 (نزول)، 7.25 (صعود)، يعني صعودين ونزول واحد. وحفظ الفاتورة بدون تغيير سعرها، مثل ملاحظاتها، ما ينحسب تغيير.
+     */
+    public function test_the_page_shows_every_change_of_the_rate_with_its_ups_and_downs(): void
+    {
+        $maker = $this->userWith('invoice.view');
+        $invoice = Invoice::factory()->purchase()->create(['exchange_rate' => 7.1, 'user_id' => $maker->id])->fresh();
+        $changer = $this->userWith('invoice.view', 'invoice.edit_exchange_rate');
+        $this->actingAs($changer);
+
+        $invoice->update(['exchange_rate' => 7.3]);
+        $invoice->update(['notes' => 'checked']);
+        $invoice->update(['exchange_rate' => 7.2]);
+        $invoice->update(['exchange_rate' => 7.25]);
+
+        $history = $this->getJson("/admin-api/purchase-invoices/{$invoice->id}")->assertOk()->json('data.exchange_rate_history');
+
+        $this->assertSame([7.1, 7.3, 7.2, 7.25], array_column($history['changes'], 'rate'));
+        $this->assertSame([null, 7.1, 7.3, 7.2], array_column($history['changes'], 'previous'));
+        $this->assertSame([$maker->name, $changer->name, $changer->name, $changer->name], array_column($history['changes'], 'user'));
+        $this->assertSame(2, $history['ups']);
+        $this->assertSame(1, $history['downs']);
+    }
+
+    /**
      * EN: A purchase invoice on the way in a container, at 7.10 yuan for a dollar, of one line of 1,752 yuan at 7.30 yuan a piece.
      * AR: فاتورة شراء بالطريق بحاوية، على 7.10 يوان للدولار، ببند واحد بـ 1,752 يوان، القطعة بـ 7.30 يوان.
      */

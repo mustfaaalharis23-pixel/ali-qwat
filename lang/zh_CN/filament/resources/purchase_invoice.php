@@ -57,6 +57,16 @@ return [
         'out_of_range' => '这个数字不合理。请填写 100 美元等于多少千，例如 180（不是 1800）',
         'invalid' => '请填写 100 美元等于多少千第纳尔，范围 :min 到 :max。例如 180 表示 1 $ = 1,800 IQD',
     ],
+    'rate_history' => [
+        'title' => '汇率记录',
+        'changes' => '修改次数：:count',
+        'ups' => '上升 :count',
+        'downs' => '下降 :count',
+        'never_changed' => '自单据创建以来未修改。',
+        'start' => '创建时汇率',
+        'from' => '原为 :rate',
+        'hint' => '汇率上升表示每美元可换更多人民币，货物的美元成本降低；下降则相反。',
+    ],
     'rates' => [
         'current' => '当前汇率',
         'new' => '新汇率',

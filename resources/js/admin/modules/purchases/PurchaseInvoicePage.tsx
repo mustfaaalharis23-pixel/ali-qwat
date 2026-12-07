@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRightCircle, BadgeCheck, Banknote, Calculator, Clock, Coins, Ellipsis, FileText, ListOrdered, Lock, Paperclip, Pencil, Plus, SwatchBook } from 'lucide-react';
+import { ArrowDownRight, ArrowRightCircle, ArrowUpRight, BadgeCheck, Banknote, Calculator, Clock, Coins, Ellipsis, FileText, History, ListOrdered, Lock, Paperclip, Pencil, Plus, SwatchBook } from 'lucide-react';
 import { api } from '../../lib/api';
 import { cn, date, dateTime, number } from '../../lib/format';
 import { useForm, useSave } from '../../lib/form';
@@ -45,7 +45,16 @@ export interface PurchaseLine {
     colors_description: string | null;
 }
 
+/** One rate of the invoice: the one it was made at (no previous), or a change of it, with who made it and when. */
+interface RateChange {
+    rate: number | null;
+    previous: number | null;
+    at: string | null;
+    user: string | null;
+}
+
 export interface PurchaseInvoice extends PurchaseInvoiceRow {
+    exchange_rate_history: { changes: RateChange[]; ups: number; downs: number };
     exchange_rate_source: EnumValue | null;
     exchange_rate_source_url: string | null;
     dinar_rate: number | null;
@@ -109,6 +118,73 @@ const Ltr = ({ children }: { children: ReactNode }) => (
         {children}
     </span>
 );
+
+/**
+ * Every rate the invoice had, newest first, and how many times it went up and down. More yuan in a dollar (up) makes the goods
+ * cheaper in dollars, so an up is green and a down red, as the change-rate window shows them.
+ */
+function RateHistory({ history }: { history: PurchaseInvoice['exchange_rate_history'] }) {
+    const t = useT();
+    const key = (name: string) => `filament/resources/purchase_invoice.rate_history.${name}`;
+    const changes = history.changes.length - 1;
+    const rateText = (rate: number | null) => (rate === null ? '—' : `1 $ = ${number(rate, 5)} ¥`);
+
+    return (
+        <Card>
+            <CardHeader title={t(key('title'))} icon={<History className="size-4.5" />} />
+            <CardBody className="space-y-3">
+                {changes > 0 ? (
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                        <span className="font-medium">{t(key('changes'), { count: number(changes) })}</span>
+                        <Badge tone="success" icon={<ArrowUpRight className="size-3" />}>
+                            {t(key('ups'), { count: number(history.ups) })}
+                        </Badge>
+                        <Badge tone="danger" icon={<ArrowDownRight className="size-3" />}>
+                            {t(key('downs'), { count: number(history.downs) })}
+                        </Badge>
+                    </div>
+                ) : (
+                    <p className="text-sm text-muted">{t(key('never_changed'))}</p>
+                )}
+                <ol className="space-y-2">
+                    {[...history.changes].reverse().map((change, position) => {
+                        const difference = change.rate !== null && change.previous !== null ? change.rate - change.previous : null;
+                        const up = difference !== null && difference > 0;
+                        const down = difference !== null && difference < 0;
+                        return (
+                            <li key={position} className={cn('rounded-lg border px-3 py-2', up ? 'border-success/40 bg-success-soft' : down ? 'border-danger/40 bg-danger-soft' : 'border-line bg-subtle')}>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="flex items-center gap-1.5 text-sm font-semibold">
+                                        {up && <ArrowUpRight className="size-4 text-success" />}
+                                        {down && <ArrowDownRight className="size-4 text-danger" />}
+                                        <Ltr>{rateText(change.rate)}</Ltr>
+                                    </span>
+                                    {change.previous === null ? (
+                                        <span className="text-xs text-muted">{t(key('start'))}</span>
+                                    ) : (
+                                        <span className={cn('text-xs', up ? 'text-success' : down ? 'text-danger' : 'text-muted')}>
+                                            {t(key('from'), { rate: number(change.previous, 5) })}
+                                            {difference !== null && (
+                                                <>
+                                                    {' · '}
+                                                    <Ltr>{`${difference > 0 ? '+' : ''}${number(difference, 5)}`}</Ltr>
+                                                </>
+                                            )}
+                                        </span>
+                                    )}
+                                </div>
+                                <p className="mt-0.5 text-xs text-muted tabular-nums">
+                                    {[change.user, change.at && dateTime(change.at)].filter(Boolean).join(' · ') || '—'}
+                                </p>
+                            </li>
+                        );
+                    })}
+                </ol>
+                {changes > 0 && <p className="text-xs text-muted">{t(key('hint'))}</p>}
+            </CardBody>
+        </Card>
+    );
+}
 
 function LineGroupsModal({ line, onClose }: { line: PurchaseLine; onClose: () => void }) {
     const t = useT();
@@ -655,48 +731,51 @@ export function PurchaseInvoicePage() {
                         </CardBody>
                     </Card>
                 </div>
-                <Card className="self-start">
-                    <CardHeader title={t('filament/resources/purchase_invoice.sections.progress')} icon={<BadgeCheck className="size-4.5" />} />
-                    <CardBody className="space-y-4">
-                        <div className="grid grid-cols-2 gap-4">
-                            <div>
-                                <p className="text-xs font-medium text-muted">{field('status')}</p>
-                                <div className="mt-1">
-                                    <EnumBadge value={invoice.status} />
+                <div className="space-y-5 self-start">
+                    <Card>
+                        <CardHeader title={t('filament/resources/purchase_invoice.sections.progress')} icon={<BadgeCheck className="size-4.5" />} />
+                        <CardBody className="space-y-4">
+                            <div className="grid grid-cols-2 gap-4">
+                                <div>
+                                    <p className="text-xs font-medium text-muted">{field('status')}</p>
+                                    <div className="mt-1">
+                                        <EnumBadge value={invoice.status} />
+                                    </div>
+                                </div>
+                                <div>
+                                    <p className="text-xs font-medium text-muted">{field('stage')}</p>
+                                    <div className="mt-1">
+                                        <EnumBadge value={invoice.stage} />
+                                    </div>
                                 </div>
                             </div>
-                            <div>
-                                <p className="text-xs font-medium text-muted">{field('stage')}</p>
-                                <div className="mt-1">
-                                    <EnumBadge value={invoice.stage} />
+                            {invoice.awaited_confirmation && (
+                                <div>
+                                    <p className="text-xs font-medium text-muted">{field('awaited_confirmation')}</p>
+                                    <div className="mt-1">
+                                        <Badge tone={toneOf('warning')} icon={<Clock className="size-3" />}>
+                                            {invoice.awaited_confirmation.label}
+                                        </Badge>
+                                    </div>
                                 </div>
-                            </div>
-                        </div>
-                        {invoice.awaited_confirmation && (
-                            <div>
-                                <p className="text-xs font-medium text-muted">{field('awaited_confirmation')}</p>
-                                <div className="mt-1">
-                                    <Badge tone={toneOf('warning')} icon={<Clock className="size-3" />}>
-                                        {invoice.awaited_confirmation.label}
-                                    </Badge>
+                            )}
+                            {[
+                                { label: field('importer_checker_id'), name: invoice.importer_checker, at: invoice.importer_confirmed_at },
+                                { label: field('receiver_checker_id'), name: invoice.receiver_checker, at: invoice.receiver_confirmed_at },
+                            ].map((side) => (
+                                <div key={side.label}>
+                                    <p className="text-xs font-medium text-muted">{side.label}</p>
+                                    <p className="mt-1 flex items-center gap-1.5 text-sm">
+                                        {side.name ? <BadgeCheck className="size-4 text-success" /> : null}
+                                        {side.name ?? '—'}
+                                    </p>
+                                    {side.at && <p className="text-xs text-muted tabular-nums">{dateTime(side.at)}</p>}
                                 </div>
-                            </div>
-                        )}
-                        {[
-                            { label: field('importer_checker_id'), name: invoice.importer_checker, at: invoice.importer_confirmed_at },
-                            { label: field('receiver_checker_id'), name: invoice.receiver_checker, at: invoice.receiver_confirmed_at },
-                        ].map((side) => (
-                            <div key={side.label}>
-                                <p className="text-xs font-medium text-muted">{side.label}</p>
-                                <p className="mt-1 flex items-center gap-1.5 text-sm">
-                                    {side.name ? <BadgeCheck className="size-4 text-success" /> : null}
-                                    {side.name ?? '—'}
-                                </p>
-                                {side.at && <p className="text-xs text-muted tabular-nums">{dateTime(side.at)}</p>}
-                            </div>
-                        ))}
-                    </CardBody>
-                </Card>
+                            ))}
+                        </CardBody>
+                    </Card>
+                    <RateHistory history={invoice.exchange_rate_history} />
+                </div>
             </div>
 
             <Card className="mt-5">

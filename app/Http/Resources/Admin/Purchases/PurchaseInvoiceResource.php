@@ -6,6 +6,7 @@ use App\Enums\Contracts\HasColor;
 use App\Enums\Contracts\HasLabel;
 use App\Enums\InvoiceConfirmation;
 use App\Http\Controllers\Admin\Concerns\ListsRecords;
+use App\Invoices\ExchangeRateHistory;
 use App\Models\Container;
 use App\Models\Invoice;
 use Illuminate\Http\Request;
@@ -96,6 +97,7 @@ class PurchaseInvoiceResource extends JsonResource
         return [
             'exchange_rate_source' => self::enum($this->exchange_rate_source),
             'exchange_rate_source_url' => $this->exchange_rate_source?->url(),
+            'exchange_rate_history' => (new ExchangeRateHistory)->handle($this->resource),
             'dinar_rate' => $this->dinar_rate,
             'dinars_per_dollar' => $this->dinarsPerDollar(),
             'cbm_price' => $this->cbm_price,
