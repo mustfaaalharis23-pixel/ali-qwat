@@ -13,7 +13,6 @@ import {
     CircleCheck,
     CircleX,
     Clock,
-    CopyPlus,
     DollarSign,
     FileText,
     Grid2x2,
@@ -29,6 +28,7 @@ import {
     Trash2,
     TriangleAlert,
     Truck,
+    X,
 } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { cn, number } from '../../lib/format';
@@ -56,6 +56,12 @@ type EntryUnit = 'packets' | 'dozens';
 
 /** How the lines' colors are entered for the whole invoice: color by color, or only by choosing a ready set, one set a line. */
 type ColorEntry = 'free' | 'sets';
+/** The invoice category of sunglasses: its lines have no powers, so the form hides them and sends none. Matched by its name. */
+const NO_POWERS_CATEGORY = 'شمسي';
+
+/** Whether the invoice's category is one whose lines take powers. */
+const takesPowers = (categoryLabel: string | null) => categoryLabel?.trim() !== NO_POWERS_CATEGORY;
+
 /** This browser remembers the last way of entering colors, so the next invoice opens the same way. */
 const COLOR_ENTRY_KEY = 'waqt:purchase-color-entry';
 
@@ -182,6 +188,9 @@ const emptyLine = (): LineState => ({
 const isEmptyLine = (line: LineState) =>
     line.id === undefined && line.source_rows === undefined && line.specific_description_id === null && line.boxes_count === '' && line.sets === ''
     && line.pieces_per_packet === '' && line.boxes_per_carton === '' && line.carton_cbm === '' && line.unit_cost === '' && line.colors.length === 0 && line.groups.length === 0;
+
+/** By sets, a line nothing was typed in and no set was started for: it is not shown and not sent. */
+const isUntouched = (line: LineState) => isEmptyLine(line) && !line.planned_set;
 
 /** The dozens that packets of a packet make, or empty without both. */
 function setsOf(packets: unknown, packet: unknown): string {
@@ -330,6 +339,328 @@ function GroupModal({ line, group, onSave, onClose }: { line: LineState; group: 
     );
 }
 
+/** The packet groups of a line (a power and its packets each), with what is left of its packets and the modal that adds or edits one. */
+function GroupsEditor({ line, error, onChange }: { line: LineState; error?: string; onChange: (groups: GroupRow[]) => void }) {
+    const t = useT();
+    const fact = useFact();
+    const leftFact = useLeftFact();
+    const [groupModal, setGroupModal] = useState<GroupRow | null | undefined>(undefined);
+    const spread = line.groups.reduce((sum, group) => sum + toNumber(group.boxes_count), 0);
+    const packets = toNumber(line.boxes_count);
+
+    return (
+        <div>
+            {line.groups.length > 0 && (
+                <div className="mb-2 divide-y divide-line rounded-lg border border-line">
+                    {line.groups.map((group) => (
+                        <div key={group.key} className="flex items-center justify-between gap-2 px-3 py-2">
+                            <span className={cn('font-semibold', group.unmatched_power ? 'text-warning' : !group.lens_power_id && 'text-muted')}>
+                                {group.unmatched_power
+                                    ? t('admin/purchases.excel.choose_power', { power: group.lens_power_label ?? '' })
+                                    : group.lens_power_id ? (group.lens_power_label ?? '—') : t('filament/resources/lens_power.none')}
+                            </span>
+                            <span className="flex items-center gap-1">
+                                <span className="text-sm font-medium">{t('filament/resources/invoice_item.group.packets', { packets: number(group.boxes_count) })}</span>
+                                <Button size="sm" variant="ghost" icon={<Pencil className="size-4" />} aria-label={t('filament/resources/purchase_invoice.actions.edit_group')} onClick={() => setGroupModal(group)} />
+                                <Button size="sm" variant="ghost" icon={<Trash2 className="size-4" />} aria-label={t('admin.actions.remove')} onClick={() => onChange(line.groups.filter((other) => other.key !== group.key))} />
+                            </span>
+                        </div>
+                    ))}
+                </div>
+            )}
+            <Button size="sm" icon={<Plus className="size-4" />} onClick={() => setGroupModal(null)}>
+                {t('filament/resources/purchase_invoice.actions.add_group')}
+            </Button>
+            <div className="mt-1.5">
+                {spread <= 0 || packets <= 0 ? (
+                    <p className="text-xs text-muted">{t('filament/resources/purchase_invoice.groups_hint')}</p>
+                ) : (
+                    <Facts facts={[fact('groups_packets', spread, 'info', <Grid2x2 className="size-3" />, 2, { total: number(packets) }), leftFact(packets - spread, 'packets')]} />
+                )}
+            </div>
+            {error && <p className="mt-1.5 text-xs text-danger">{error}</p>}
+            {groupModal !== undefined && (
+                <GroupModal
+                    line={line}
+                    group={groupModal}
+                    onClose={() => setGroupModal(undefined)}
+                    onSave={(group, another) => {
+                        const exists = line.groups.some((other) => other.key === group.key);
+                        onChange(exists ? line.groups.map((other) => (other.key === group.key ? group : other)) : [...line.groups, group]);
+                        if (!another) setGroupModal(undefined);
+                    }}
+                />
+            )}
+        </div>
+    );
+}
+
+/** The item's facts the form reads when a line chooses it (its packet, stock and costs). */
+const itemFactsQuery = (descriptionId: number) => ({
+    queryKey: ['purchases', 'line-item', descriptionId],
+    queryFn: () => api.get<ItemFacts>(`/purchase-invoices/line-item/${descriptionId}`),
+    staleTime: 60_000,
+});
+
+/** A ready set's colors as a line's rows; a color the saved line already had keeps its row. */
+const colorsOfSet = (line: LineState, set: ColorSetOption): ColorRow[] =>
+    set.colors.map((color) => ({
+        key: newKey(),
+        id: line.colors.find((row) => row.color_id === color.color_id)?.id,
+        color_id: color.color_id,
+        color_label: color.color,
+        pieces: String(color.pieces),
+    }));
+
+/** The errors of a line, each message once, for a row that shows them under it. */
+const lineMessages = (errors: Record<string, string>, prefix: string) => [...new Set(Object.entries(errors).filter(([key]) => key.startsWith(`${prefix}.`)).map(([, message]) => message))];
+
+/**
+ * A line of an invoice entered by sets, as one row of its set's table: the item, its cost, its packing and its total, with no facts
+ * around them. The row's colors are its set's; a row under no set chooses its set in the row.
+ */
+function SetLineRow({
+    line,
+    index,
+    set,
+    withPowers,
+    errors,
+    canRemove,
+    scrollIntoView,
+    sameItemLine,
+    onChange,
+    onRemove,
+    onSetKnown,
+}: {
+    line: LineState;
+    index: number;
+    /** The set the row is under, or null under "no set". */
+    set: ColorSetOption | null;
+    /** The invoice's lines take powers (not sunglasses): the row has its powers button. */
+    withPowers: boolean;
+    errors: Record<string, string>;
+    canRemove: boolean;
+    scrollIntoView: boolean;
+    /** Another line of the invoice with this item, whose carton and cost a new row of the item starts with. */
+    sameItemLine: (descriptionId: number) => LineState | undefined;
+    onChange: (line: LineState) => void;
+    onRemove: () => void;
+    /** Tells the form which set the row's colors are, so the row shows under that set. */
+    onSetKnown: (set: ColorSetOption | null) => void;
+}) {
+    const t = useT();
+    const client = useQueryClient();
+    const [groupsOpen, setGroupsOpen] = useState(false);
+    const rowRef = useRef<HTMLTableRowElement>(null);
+    const prefix = `items.${index}`;
+    const error = (name: string) => errors[`${prefix}.${name}`];
+    const field = (name: string) => t(`filament/resources/invoice_item.fields.${name}`);
+    const packet = toNumber(line.pieces_per_packet);
+
+    useEffect(() => {
+        if (scrollIntoView) rowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, [scrollIntoView]);
+
+    const update = (changes: Partial<LineState>, sync = false) => {
+        const next = { ...line, ...changes };
+        onChange(sync ? syncQuantity(next) : next);
+    };
+
+    /**
+     * Chooses the row's item. Under a set the row takes the set's colors and packet when the item's packet is the set's (an item
+     * without a packet takes the set's); otherwise its colors are emptied and the row warns. A carton and cost not typed yet are
+     * taken from another line of the same item.
+     */
+    const chooseItem = async (descriptionId: number | null, label: string | null) => {
+        if (descriptionId === null) return update({ specific_description_id: null, description_label: null, item_packet: null });
+        const facts = await client.fetchQuery(itemFactsQuery(descriptionId)).catch(() => null);
+        const itemPacket = facts?.pieces_per_packet ?? null;
+        const same = sameItemLine(descriptionId);
+        const changes: Partial<LineState> = {
+            specific_description_id: descriptionId,
+            description_label: label,
+            item_packet: itemPacket,
+            ...(itemPacket !== null ? { pieces_per_packet: String(itemPacket) } : {}),
+            ...(same && line.boxes_per_carton === '' ? { boxes_per_carton: same.boxes_per_carton } : {}),
+            ...(same && line.carton_cbm === '' ? { carton_cbm: same.carton_cbm } : {}),
+            ...(same && line.unit_cost === '' ? { unit_cost: same.unit_cost } : {}),
+        };
+        if (set) {
+            const fits = itemPacket === null || itemPacket === setPieces(set);
+            changes.planned_set = set;
+            changes.pieces_per_packet = String(itemPacket ?? setPieces(set));
+            changes.colors = fits ? colorsOfSet(line, set) : [];
+        }
+        update(changes, true);
+    };
+
+    // The row learns which set its colors are from the sets of its packet, the same list a row under no set picks from.
+    const { data: setOptions } = useQuery({
+        queryKey: ['options', '/purchase-invoices/color-set-options', '', { pieces: packet }],
+        queryFn: () => api.get<{ data: ColorSetOption[] }>('/purchase-invoices/color-set-options', { pieces: packet, search: '' }),
+        enabled: packet > 0,
+        staleTime: 30_000,
+    });
+    const matchedSet = line.colors.length > 0 ? (setOptions?.data.find((option) => isMixOf(line.colors, option)) ?? null) : null;
+    useEffect(() => {
+        onSetKnown(matchedSet);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [matchedSet?.value]);
+
+    const notes: { key: string; text: string; tone: 'warning' | 'danger' | 'muted' }[] = [];
+    if (!set && line.colors.length > 0) notes.push({ key: 'colors', text: line.colors.map((color) => `${color.color_label ?? '—'} × ${number(toNumber(color.pieces))}`).join(' · '), tone: 'muted' });
+    if (line.colors.length > 0 && setOptions && !matchedSet) notes.push({ key: 'free', text: t('filament/resources/purchase_invoice.color_entry.not_a_set'), tone: 'warning' });
+    if (!set && setOptions && setOptions.data.length === 0) notes.push({ key: 'none', text: t('filament/resources/purchase_invoice.color_entry.no_sets', { pieces: number(packet) }), tone: 'warning' });
+    if (set && line.specific_description_id !== null && line.colors.length === 0 && packet > 0 && packet !== setPieces(set)) {
+        notes.push({ key: 'fit', text: t('filament/resources/purchase_invoice.color_entry.set_not_fit', { set: set.label, set_pieces: number(setPieces(set)), pieces: number(packet) }), tone: 'warning' });
+    }
+    lineMessages(errors, prefix).forEach((message, position) => notes.push({ key: `error${position}`, text: message, tone: 'danger' }));
+    const groupsInvalid = Object.keys(errors).some((key) => key === `${prefix}.groups` || key.startsWith(`${prefix}.groups.`));
+    const total = lineTotal(line);
+    const cell = 'px-1.5 py-2 align-top';
+
+    return (
+        <tbody>
+            <tr ref={rowRef} className={cn(notes.length > 0 && '[&>td]:pb-1')}>
+                <td className={cn(cell, 'ps-3')}>
+                    <div className="w-60">
+                        <SearchSelect
+                            endpoint="/purchase-invoices/line-options"
+                            value={line.specific_description_id}
+                            initialLabel={line.description_label}
+                            placeholder={line.specific_description_id === null ? (line.description_label ?? undefined) : undefined}
+                            invalid={Boolean(error('specific_description_id'))}
+                            onChange={(value, option) => chooseItem(value === null ? null : Number(value), option?.label ?? null)}
+                        />
+                        {line.source_rows && <p className="mt-1 text-xs text-muted">{t('admin/purchases.excel.rows_label', { rows: line.source_rows })}</p>}
+                    </div>
+                </td>
+                {!set && (
+                    <td className={cell}>
+                        <div className="w-48">
+                            <SearchSelect
+                                endpoint="/purchase-invoices/color-set-options"
+                                query={{ pieces: packet }}
+                                value={matchedSet?.value ?? null}
+                                initialLabel={matchedSet?.label}
+                                disabled={packet <= 0}
+                                placeholder={t('filament/resources/purchase_invoice.actions.choose_color_set')}
+                                onChange={(_, option) => update(option ? { colors: colorsOfSet(line, option as ColorSetOption), planned_set: option as ColorSetOption } : { colors: [] })}
+                            />
+                        </div>
+                    </td>
+                )}
+                <td className={cn(cell, 'bg-accent-soft/50')}>
+                    <div className="w-36">
+                        <UnitInput money value={line.unit_cost} suffix="¥" invalid={Boolean(error('unit_cost') ?? error('price'))} onChange={(value) => update({ unit_cost: value })} />
+                    </div>
+                </td>
+                <td className={cell}>
+                    <div className="w-24">
+                        <UnitInput value={line.boxes_count} invalid={Boolean(error('boxes_count'))} onChange={(value) => update({ boxes_count: value, entry_unit: 'packets' }, true)} />
+                    </div>
+                </td>
+                <td className={cell}>
+                    <div className="w-24">
+                        <UnitInput value={line.sets} invalid={Boolean(error('sets'))} onChange={(value) => update({ sets: value, entry_unit: 'dozens', ...(toNumber(value) <= 0 ? { boxes_count: '' } : {}) }, true)} />
+                    </div>
+                </td>
+                <td className={cell}>
+                    <div className="w-20">
+                        <UnitInput value={line.pieces_per_packet} disabled={set !== null || line.item_packet !== null} invalid={Boolean(error('pieces_per_packet'))} onChange={(value) => update({ pieces_per_packet: value }, true)} />
+                    </div>
+                </td>
+                <td className={cell}>
+                    <div className="w-20">
+                        <UnitInput value={line.boxes_per_carton} invalid={Boolean(error('boxes_per_carton'))} onChange={(value) => update({ boxes_per_carton: value })} />
+                    </div>
+                </td>
+                <td className={cell}>
+                    <div className="w-24">
+                        <UnitInput value={line.carton_cbm} invalid={Boolean(error('carton_cbm'))} onChange={(value) => update({ carton_cbm: value })} />
+                    </div>
+                </td>
+                {withPowers && (
+                    <td className={cell}>
+                        <Button
+                            size="sm"
+                            className={cn('h-9', groupsInvalid && 'border-danger text-danger')}
+                            icon={line.groups.length > 0 ? <Pencil className="size-4" /> : <Plus className="size-4" />}
+                            onClick={() => setGroupsOpen(true)}
+                        >
+                            {line.groups.length > 0 ? t('filament/resources/purchase_invoice.color_entry.groups_count', { count: number(line.groups.length) }) : t('admin.actions.add')}
+                        </Button>
+                        {groupsOpen && (
+                            <Modal
+                                open
+                                onClose={() => setGroupsOpen(false)}
+                                title={field('groups')}
+                                description={line.description_label ?? undefined}
+                                footer={
+                                    <Button variant="primary" onClick={() => setGroupsOpen(false)}>
+                                        {t('admin.actions.close')}
+                                    </Button>
+                                }
+                            >
+                                <GroupsEditor line={line} error={error('groups')} onChange={(groups) => update({ groups })} />
+                            </Modal>
+                        )}
+                    </td>
+                )}
+                <td className={cn(cell, 'pt-4 text-end font-semibold whitespace-nowrap tabular-nums')} dir="ltr">
+                    {total > 0 ? yuan(total) : '—'}
+                </td>
+                <td className={cn(cell, 'pe-3')}>
+                    {canRemove && (
+                        <Button size="sm" variant="ghost" className="h-9" icon={<Trash2 className="size-4" />} onClick={onRemove} aria-label={t('admin.actions.remove')} />
+                    )}
+                </td>
+            </tr>
+            {notes.length > 0 && (
+                <tr>
+                    <td colSpan={9 + (set ? 0 : 1) + (withPowers ? 1 : 0)} className="px-3 pb-2.5 text-xs">
+                        {notes.map((note) => (
+                            <p key={note.key} className={note.tone === 'danger' ? 'text-danger' : note.tone === 'warning' ? 'text-warning' : 'text-muted'}>
+                                {note.text}
+                            </p>
+                        ))}
+                    </td>
+                </tr>
+            )}
+        </tbody>
+    );
+}
+
+/** The table of a set's rows, a body each: its header names what each row is typed in, the cost first so it is in sight. */
+function SetTable({ withSetColumn, withPowers, children }: { withSetColumn: boolean; withPowers: boolean; children: ReactNode }) {
+    const t = useT();
+    const field = (name: string) => t(`filament/resources/invoice_item.fields.${name}`);
+    const head = 'px-1.5 py-2 text-start font-medium whitespace-nowrap';
+
+    return (
+        <div className="overflow-x-auto">
+            <table className="w-full text-sm [&>tbody+tbody]:border-t [&>tbody+tbody]:border-line">
+                <thead>
+                    <tr className="border-b border-line bg-subtle/60 text-xs text-muted">
+                        <th className={cn(head, 'ps-3')}>{t('filament/resources/purchase_invoice.fields.item')}</th>
+                        {withSetColumn && <th className={head}>{t('filament/resources/purchase_invoice.color_entry.set')}</th>}
+                        <th className={cn(head, 'bg-accent-soft/50 font-semibold text-accent')}>{t('filament/resources/purchase_invoice.fields.unit_cost')}</th>
+                        <th className={head}>{field('boxes_count')}</th>
+                        <th className={head}>{field('sets')}</th>
+                        <th className={head}>{field('pieces_per_packet')}</th>
+                        <th className={head}>{field('boxes_per_carton')}</th>
+                        <th className={head}>{field('carton_cbm')}</th>
+                        {withPowers && <th className={head}>{t('filament/resources/purchase_invoice.color_entry.powers')}</th>}
+                        <th className={cn(head, 'text-end')}>{t('filament/resources/purchase_invoice.fields.line_total')}</th>
+                        <th className={cn(head, 'pe-3')} />
+                    </tr>
+                </thead>
+                {children}
+            </table>
+        </div>
+    );
+}
+
 function LineCard({
     line,
     index,
@@ -337,12 +668,10 @@ function LineCard({
     errors,
     canViewCostPrice,
     canRemove,
-    setsMode,
+    withPowers,
     scrollIntoView,
     onChange,
     onRemove,
-    onAddSet,
-    onSetKnown,
 }: {
     line: LineState;
     index: number;
@@ -350,23 +679,18 @@ function LineCard({
     errors: Record<string, string>;
     canViewCostPrice: boolean;
     canRemove: boolean;
-    /** The invoice's colors are entered by ready sets only: the line chooses one set in place of typing colors. */
-    setsMode: boolean;
+    /** The invoice's lines take powers (not sunglasses): the card has its packet groups. */
+    withPowers: boolean;
     /** The line was just added: the page scrolls to it. */
     scrollIntoView: boolean;
     onChange: (line: LineState) => void;
     onRemove: () => void;
-    /** Adds a line after this one for another set of the same item. */
-    onAddSet: () => void;
-    /** By sets, tells the form which set the line's colors are, so the line shows under that set. */
-    onSetKnown: (set: ColorSetOption | null) => void;
 }) {
     const t = useT();
     const canCreate = useContext(InlineCreate);
     const client = useQueryClient();
     const fact = useFact();
     const leftFact = useLeftFact();
-    const [groupModal, setGroupModal] = useState<GroupRow | null | undefined>(undefined);
     /** Counts the sets picked, so the picker starts empty again after each one: a set fills the colors, it is not kept. */
     const [colorSetPicks, setColorSetPicks] = useState(0);
     const prefix = `items.${index}`;
@@ -374,30 +698,13 @@ function LineCard({
     const field = (name: string) => t(`filament/resources/invoice_item.fields.${name}`);
     const dozens = line.entry_unit === 'dozens';
 
-    const factsQuery = (descriptionId: number) => ({
-        queryKey: ['purchases', 'line-item', descriptionId],
-        queryFn: () => api.get<ItemFacts>(`/purchase-invoices/line-item/${descriptionId}`),
-        staleTime: 60_000,
-    });
-    const { data: item } = useQuery({ ...factsQuery(line.specific_description_id ?? 0), enabled: line.specific_description_id !== null });
+    const { data: item } = useQuery({ ...itemFactsQuery(line.specific_description_id ?? 0), enabled: line.specific_description_id !== null });
 
     const update = (changes: Partial<LineState>, sync = false) => {
         const next = { ...line, ...changes };
         onChange(sync ? syncQuantity(next) : next);
     };
 
-    /** A ready set's colors as the line's rows; a color the saved line already had keeps its row. */
-    const colorsOfSet = (set: ColorSetOption): ColorRow[] =>
-        set.colors.map((color) => ({
-            key: newKey(),
-            id: line.colors.find((row) => row.color_id === color.color_id)?.id,
-            color_id: color.color_id,
-            color_label: color.color,
-            pieces: String(color.pieces),
-        }));
-
-    /** The set an item chosen in this line takes: the one the line was added for. */
-    const setToTake = line.planned_set ?? null;
     const cardRef = useRef<HTMLDivElement>(null);
     useEffect(() => {
         if (scrollIntoView) cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -405,27 +712,16 @@ function LineCard({
 
     /** Writes a ready set's colors in place of the line's. */
     const applyColorSet = (set: ColorSetOption) => {
-        update({ colors: colorsOfSet(set) });
+        update({ colors: colorsOfSet(line, set) });
         setColorSetPicks((picks) => picks + 1);
     };
 
-    /**
-     * Chooses the line's item, with its packet when the item has one. By sets, a line with no colors yet takes the set chosen above
-     * the lines when it fits the packet; an item without a packet takes the set's pieces as its packet.
-     */
+    /** Chooses the line's item, with its packet when the item has one. */
     const chooseItem = async (descriptionId: number | null, label: string | null) => {
         if (descriptionId === null) return update({ specific_description_id: null, description_label: null, item_packet: null });
-        const facts = await client.fetchQuery(factsQuery(descriptionId)).catch(() => null);
+        const facts = await client.fetchQuery(itemFactsQuery(descriptionId)).catch(() => null);
         const packet = facts?.pieces_per_packet ?? null;
-        const changes: Partial<LineState> = { specific_description_id: descriptionId, description_label: label, item_packet: packet, ...(packet !== null ? { pieces_per_packet: String(packet) } : {}) };
-        if (setsMode && setToTake && line.colors.length === 0) {
-            const typed = packet ?? (toNumber(line.pieces_per_packet) > 0 ? toNumber(line.pieces_per_packet) : null);
-            if (typed === null || typed === setPieces(setToTake)) {
-                changes.colors = colorsOfSet(setToTake);
-                changes.pieces_per_packet = String(setPieces(setToTake));
-            }
-        }
-        update(changes, changes.pieces_per_packet !== undefined);
+        update({ specific_description_id: descriptionId, description_label: label, item_packet: packet, ...(packet !== null ? { pieces_per_packet: String(packet) } : {}) }, packet !== null);
     };
 
     // The facts under the fields, following the typing, as the panel's form shows them.
@@ -457,47 +753,16 @@ function LineCard({
     }
     const colorPieces = line.colors.reduce((sum, color) => sum + toNumber(color.pieces), 0);
     const packet = toNumber(line.pieces_per_packet);
-    const spread = line.groups.reduce((sum, group) => sum + toNumber(group.boxes_count), 0);
-    const packets = toNumber(line.boxes_count);
     const shownFields = /^(boxes_count|sets|pieces_per_packet|boxes_per_carton|carton_cbm|unit_cost|price|specific_description_id|colors|groups)(\.|$)/;
     const lineErrors = Object.entries(errors)
         .filter(([key]) => key.startsWith(`${prefix}.`) && !shownFields.test(key.slice(prefix.length + 1)))
         .map(([, message]) => message);
-
-    // By sets, the line shows the set its colors are: the sets of its packet, the same list its picker loads.
-    const { data: setOptions } = useQuery({
-        queryKey: ['options', '/purchase-invoices/color-set-options', '', { pieces: packet }],
-        queryFn: () => api.get<{ data: ColorSetOption[] }>('/purchase-invoices/color-set-options', { pieces: packet, search: '' }),
-        enabled: setsMode && packet > 0,
-        staleTime: 30_000,
-    });
-    const matchedSet = setsMode && line.colors.length > 0 ? (setOptions?.data.find((set) => isMixOf(line.colors, set)) ?? null) : null;
-    const colorErrors = [...new Set(Object.entries(errors).filter(([key]) => key === `${prefix}.colors` || key.startsWith(`${prefix}.colors.`)).map(([, message]) => message))];
-    const setNotes = [
-        ...(line.colors.length > 0 ? [<span key="colors" className="block">{line.colors.map((color) => `${color.color_label ?? '—'} × ${number(toNumber(color.pieces))}`).join(' · ')}</span>] : []),
-        ...(line.colors.length > 0 && setOptions && !matchedSet ? [<span key="free" className="block text-warning">{t('filament/resources/purchase_invoice.color_entry.not_a_set')}</span>] : []),
-        ...(setOptions && setOptions.data.length === 0 ? [<span key="none" className="block text-warning">{t('filament/resources/purchase_invoice.color_entry.no_sets', { pieces: number(packet) })}</span>] : []),
-        ...(setsMode && setToTake && line.specific_description_id !== null && line.colors.length === 0 && packet > 0 && packet !== setPieces(setToTake)
-            ? [
-                  <span key="fit" className="block text-warning">
-                      {t('filament/resources/purchase_invoice.color_entry.set_not_fit', { set: setToTake.label, set_pieces: number(setPieces(setToTake)), pieces: number(packet) })}
-                  </span>,
-              ]
-            : []),
-    ];
-
-    // The form groups the lines by their sets, so it learns each line's set when its colors match one.
-    useEffect(() => {
-        if (setsMode) onSetKnown(matchedSet);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [setsMode, matchedSet?.value]);
 
     return (
         <div ref={cardRef} className="rounded-xl border border-line bg-surface">
             <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
                 <span className="text-[13px] font-semibold text-muted">
                     {t('filament/resources/purchase_invoice.fields.item')} {index + 1}
-                    {matchedSet && <span className="ms-2 font-medium text-ink">· {matchedSet.label}</span>}
                     {line.source_rows && <span className="ms-2 text-xs font-normal">{t('admin/purchases.excel.rows_label', { rows: line.source_rows })}</span>}
                 </span>
                 {canRemove && (
@@ -597,143 +862,94 @@ function LineCard({
 
                 <fieldset className="space-y-4 rounded-lg border border-line p-3.5">
                     <legend className="px-1.5 text-xs font-semibold text-muted">{t('filament/resources/purchase_invoice.sections.line_specs')}</legend>
-                    {setsMode ? (
-                        <div>
-                            <Field label={t('filament/resources/purchase_invoice.color_entry.set')} error={colorErrors.join(' ') || undefined} hint={setNotes.length > 0 && setNotes} className="max-w-xl">
-                                {(id) => (
-                                    <SearchSelect
-                                        id={id}
-                                        endpoint="/purchase-invoices/color-set-options"
-                                        query={{ pieces: packet }}
-                                        value={matchedSet?.value ?? null}
-                                        initialLabel={matchedSet?.label}
-                                        disabled={packet <= 0}
-                                        invalid={colorErrors.length > 0}
-                                        placeholder={t('filament/resources/purchase_invoice.actions.choose_color_set')}
-                                        onChange={(_, option) => (option ? applyColorSet(option as ColorSetOption) : update({ colors: [] }))}
-                                    />
-                                )}
-                            </Field>
-                            <Button size="sm" className="mt-2.5" icon={<CopyPlus className="size-4" />} disabled={line.specific_description_id === null} onClick={onAddSet}>
-                                {t('filament/resources/purchase_invoice.color_entry.another_set')}
-                            </Button>
-                        </div>
-                    ) : (
-                        <div>
-                            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                                <p className="text-[13px] font-medium">{field('colors')}</p>
-                                <div className="w-full sm:w-72">
-                                    <SearchSelect
-                                        key={colorSetPicks}
-                                        endpoint="/purchase-invoices/color-set-options"
-                                        query={{ pieces: packet }}
-                                        value={null}
-                                        disabled={packet <= 0}
-                                        placeholder={t('filament/resources/purchase_invoice.actions.choose_color_set')}
-                                        onChange={(_, option) => option && applyColorSet(option as ColorSetOption)}
-                                    />
-                                </div>
-                            </div>
-                            {line.colors.length > 0 && (
-                                <div className="mb-2 space-y-2">
-                                    {line.colors.map((color, colorIndex) => (
-                                        <div key={color.key} className="flex items-start gap-2">
-                                            <div className="min-w-0 flex-[3]">
-                                                <SearchSelect
-                                                    endpoint="/options/colors"
-                                                    value={color.color_id}
-                                                    initialLabel={color.color_label}
-                                                    placeholder={color.color_id === null ? (color.color_label ?? undefined) : undefined}
-                                                    clearable={false}
-                                                    invalid={Boolean(error(`colors.${colorIndex}.color_id`))}
-                                                    onChange={(value, option) =>
-                                                        update({ colors: line.colors.map((other) => (other.key === color.key ? { ...other, color_id: value === null ? null : Number(value), color_label: option?.label } : other)) })
-                                                    }
-                                                />
-                                                {error(`colors.${colorIndex}.color_id`) && <p className="mt-1 text-xs text-danger">{error(`colors.${colorIndex}.color_id`)}</p>}
-                                            </div>
-                                            <div className="min-w-0 flex-[2]">
-                                                <UnitInput
-                                                    value={color.pieces}
-                                                    suffix={field('pieces')}
-                                                    invalid={Boolean(error(`colors.${colorIndex}.pieces`))}
-                                                    onChange={(value) => update({ colors: line.colors.map((other) => (other.key === color.key ? { ...other, pieces: value } : other)) })}
-                                                />
-                                            </div>
-                                            <Button size="sm" variant="ghost" className="h-9.5" icon={<Trash2 className="size-4" />} aria-label={t('admin.actions.remove')} onClick={() => update({ colors: line.colors.filter((other) => other.key !== color.key) })} />
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                            <div className="flex flex-wrap items-center gap-2">
-                                <Button
-                                    size="sm"
-                                    icon={<Plus className="size-4" />}
-                                    disabled={packet > 0 && colorPieces >= packet - 0.0001}
-                                    onClick={() => update({ colors: [...line.colors, { key: newKey(), color_id: null, pieces: '' }] })}
-                                >
-                                    {t('filament/resources/purchase_invoice.actions.add_color')}
-                                </Button>
-                                {canCreate.colors && (
-                                    <QuickCreate
-                                        endpoint="/colors"
-                                        title={t('admin/purchases.form.new_color')}
-                                        label={t('filament/resources/color.fields.name')}
-                                        onCreated={(option) => update({ colors: [...line.colors, { key: newKey(), color_id: option.value, color_label: option.label, pieces: '' }] })}
-                                    />
-                                )}
-                                <Facts facts={[leftFact(packet - colorPieces, 'colors', packet)]} />
-                                {canCreate.color_sets && line.colors.length > 0 && Math.abs(packet - colorPieces) <= 0.0001 && line.colors.every((color) => color.color_id !== null) && (
-                                    <QuickCreate
-                                        endpoint="/color-sets"
-                                        title={t('filament/resources/purchase_invoice.actions.save_as_color_set')}
-                                        label={t('filament/resources/color_set.fields.name')}
-                                        body={{ colors: line.colors.map((color) => ({ color_id: color.color_id, pieces: toNumber(color.pieces) })) }}
-                                        onCreated={() => toast.success(t('admin.actions.saved'))}
-                                        trigger={(open) => (
-                                            <Button size="sm" variant="ghost" icon={<BookmarkPlus className="size-4" />} onClick={open}>
-                                                {t('filament/resources/purchase_invoice.actions.save_as_color_set')}
-                                            </Button>
-                                        )}
-                                    />
-                                )}
-                            </div>
-                            {error('colors') && <p className="mt-1.5 text-xs text-danger">{error('colors')}</p>}
-                        </div>
-                    )}
-
                     <div>
-                        <p className="mb-1.5 text-[13px] font-medium">{field('groups')}</p>
-                        {line.groups.length > 0 && (
-                            <div className="mb-2 divide-y divide-line rounded-lg border border-line">
-                                {line.groups.map((group) => (
-                                    <div key={group.key} className="flex items-center justify-between gap-2 px-3 py-2">
-                                        <span className={cn('font-semibold', group.unmatched_power ? 'text-warning' : !group.lens_power_id && 'text-muted')}>
-                                            {group.unmatched_power
-                                                ? t('admin/purchases.excel.choose_power', { power: group.lens_power_label ?? '' })
-                                                : group.lens_power_id ? (group.lens_power_label ?? '—') : t('filament/resources/lens_power.none')}
-                                        </span>
-                                        <span className="flex items-center gap-1">
-                                            <span className="text-sm font-medium">{t('filament/resources/invoice_item.group.packets', { packets: number(group.boxes_count) })}</span>
-                                            <Button size="sm" variant="ghost" icon={<Pencil className="size-4" />} aria-label={t('filament/resources/purchase_invoice.actions.edit_group')} onClick={() => setGroupModal(group)} />
-                                            <Button size="sm" variant="ghost" icon={<Trash2 className="size-4" />} aria-label={t('admin.actions.remove')} onClick={() => update({ groups: line.groups.filter((other) => other.key !== group.key) })} />
-                                        </span>
+                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-[13px] font-medium">{field('colors')}</p>
+                            <div className="w-full sm:w-72">
+                                <SearchSelect
+                                    key={colorSetPicks}
+                                    endpoint="/purchase-invoices/color-set-options"
+                                    query={{ pieces: packet }}
+                                    value={null}
+                                    disabled={packet <= 0}
+                                    placeholder={t('filament/resources/purchase_invoice.actions.choose_color_set')}
+                                    onChange={(_, option) => option && applyColorSet(option as ColorSetOption)}
+                                />
+                            </div>
+                        </div>
+                        {line.colors.length > 0 && (
+                            <div className="mb-2 space-y-2">
+                                {line.colors.map((color, colorIndex) => (
+                                    <div key={color.key} className="flex items-start gap-2">
+                                        <div className="min-w-0 flex-[3]">
+                                            <SearchSelect
+                                                endpoint="/options/colors"
+                                                value={color.color_id}
+                                                initialLabel={color.color_label}
+                                                placeholder={color.color_id === null ? (color.color_label ?? undefined) : undefined}
+                                                clearable={false}
+                                                invalid={Boolean(error(`colors.${colorIndex}.color_id`))}
+                                                onChange={(value, option) =>
+                                                    update({ colors: line.colors.map((other) => (other.key === color.key ? { ...other, color_id: value === null ? null : Number(value), color_label: option?.label } : other)) })
+                                                }
+                                            />
+                                            {error(`colors.${colorIndex}.color_id`) && <p className="mt-1 text-xs text-danger">{error(`colors.${colorIndex}.color_id`)}</p>}
+                                        </div>
+                                        <div className="min-w-0 flex-[2]">
+                                            <UnitInput
+                                                value={color.pieces}
+                                                suffix={field('pieces')}
+                                                invalid={Boolean(error(`colors.${colorIndex}.pieces`))}
+                                                onChange={(value) => update({ colors: line.colors.map((other) => (other.key === color.key ? { ...other, pieces: value } : other)) })}
+                                            />
+                                        </div>
+                                        <Button size="sm" variant="ghost" className="h-9.5" icon={<Trash2 className="size-4" />} aria-label={t('admin.actions.remove')} onClick={() => update({ colors: line.colors.filter((other) => other.key !== color.key) })} />
                                     </div>
                                 ))}
                             </div>
                         )}
-                        <Button size="sm" icon={<Plus className="size-4" />} onClick={() => setGroupModal(null)}>
-                            {t('filament/resources/purchase_invoice.actions.add_group')}
-                        </Button>
-                        <div className="mt-1.5">
-                            {spread <= 0 || packets <= 0 ? (
-                                <p className="text-xs text-muted">{t('filament/resources/purchase_invoice.groups_hint')}</p>
-                            ) : (
-                                <Facts facts={[fact('groups_packets', spread, 'info', <Grid2x2 className="size-3" />, 2, { total: number(packets) }), leftFact(packets - spread, 'packets')]} />
+                        <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                                size="sm"
+                                icon={<Plus className="size-4" />}
+                                disabled={packet > 0 && colorPieces >= packet - 0.0001}
+                                onClick={() => update({ colors: [...line.colors, { key: newKey(), color_id: null, pieces: '' }] })}
+                            >
+                                {t('filament/resources/purchase_invoice.actions.add_color')}
+                            </Button>
+                            {canCreate.colors && (
+                                <QuickCreate
+                                    endpoint="/colors"
+                                    title={t('admin/purchases.form.new_color')}
+                                    label={t('filament/resources/color.fields.name')}
+                                    onCreated={(option) => update({ colors: [...line.colors, { key: newKey(), color_id: option.value, color_label: option.label, pieces: '' }] })}
+                                />
+                            )}
+                            <Facts facts={[leftFact(packet - colorPieces, 'colors', packet)]} />
+                            {canCreate.color_sets && line.colors.length > 0 && Math.abs(packet - colorPieces) <= 0.0001 && line.colors.every((color) => color.color_id !== null) && (
+                                <QuickCreate
+                                    endpoint="/color-sets"
+                                    title={t('filament/resources/purchase_invoice.actions.save_as_color_set')}
+                                    label={t('filament/resources/color_set.fields.name')}
+                                    body={{ colors: line.colors.map((color) => ({ color_id: color.color_id, pieces: toNumber(color.pieces) })) }}
+                                    onCreated={() => toast.success(t('admin.actions.saved'))}
+                                    trigger={(open) => (
+                                        <Button size="sm" variant="ghost" icon={<BookmarkPlus className="size-4" />} onClick={open}>
+                                            {t('filament/resources/purchase_invoice.actions.save_as_color_set')}
+                                        </Button>
+                                    )}
+                                />
                             )}
                         </div>
-                        {error('groups') && <p className="mt-1.5 text-xs text-danger">{error('groups')}</p>}
+                        {error('colors') && <p className="mt-1.5 text-xs text-danger">{error('colors')}</p>}
                     </div>
+
+                    {withPowers && (
+                        <div>
+                            <p className="mb-1.5 text-[13px] font-medium">{field('groups')}</p>
+                            <GroupsEditor line={line} error={error('groups')} onChange={(groups) => update({ groups })} />
+                        </div>
+                    )}
                 </fieldset>
 
                 <fieldset className="rounded-lg border border-line p-3.5">
@@ -744,18 +960,6 @@ function LineCard({
                 </fieldset>
                 {lineErrors.length > 0 && <p className="text-xs text-danger">{lineErrors.join(' ')}</p>}
             </div>
-            {groupModal !== undefined && (
-                <GroupModal
-                    line={line}
-                    group={groupModal}
-                    onClose={() => setGroupModal(undefined)}
-                    onSave={(group, another) => {
-                        const exists = line.groups.some((other) => other.key === group.key);
-                        update({ groups: exists ? line.groups.map((other) => (other.key === group.key ? group : other)) : [...line.groups, group] });
-                        if (!another) setGroupModal(undefined);
-                    }}
-                />
-            )}
         </div>
     );
 }
@@ -809,6 +1013,7 @@ function toState(invoice: PurchaseInvoice): FormValues {
 
 /** What the form sends: the fields the API reads, without the labels it keeps for its selects. */
 function toPayload(values: FormValues, creating: boolean) {
+    const withPowers = takesPowers(values.category_label);
     return {
         supplier_id: values.supplier_id,
         invoice_category_id: values.invoice_category_id,
@@ -830,7 +1035,7 @@ function toPayload(values: FormValues, creating: boolean) {
             carton_cbm: line.carton_cbm,
             unit_cost: line.unit_cost,
             colors: line.colors.map((color) => ({ id: color.id, color_id: color.color_id, pieces: color.pieces })),
-            groups: line.groups.map((group) => ({ id: group.id, lens_power_id: group.lens_power_id, boxes_count: group.boxes_count })),
+            groups: withPowers ? line.groups.map((group) => ({ id: group.id, lens_power_id: group.lens_power_id, boxes_count: group.boxes_count })) : [],
         })),
     };
 }
@@ -919,17 +1124,17 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
     const setLine = (index: number, line: LineState) => form.set('items', values.items.map((other, position) => (position === index ? line : other)));
 
     const [colorEntry, setColorEntry] = useState<ColorEntry>(rememberedColorEntry);
-    /** Counts the sets started, so the new-set picker starts empty again after each one. */
-    const [newSetPicks, setNewSetPicks] = useState(0);
+    /** By sets, "add a set" was pressed: a box waits for the set to be chosen. */
+    const [addingSet, setAddingSet] = useState(false);
     /** The line just added, which the page scrolls to. */
     const [scrollToKey, setScrollToKey] = useState<string | null>(null);
     /** By sets, the set each line's colors are, by the line's key, as the lines report them. */
     const [lineSets, setLineSets] = useState<Record<string, ColorSetOption | null>>({});
     const knowLineSet = (key: string, set: ColorSetOption | null) =>
         setLineSets((known) => (key in known && (known[key]?.value ?? null) === (set?.value ?? null) ? known : { ...known, [key]: set }));
-    /** A new line for a set, right after the last line under it, or at the end. */
+    /** A new line for a set, right after the last line under it, or at the end. Under a set it starts with the set's packet. */
     const addLineFor = (set: ColorSetOption | null, after?: number) => {
-        const line = { ...emptyLine(), planned_set: set };
+        const line = { ...emptyLine(), planned_set: set, pieces_per_packet: set ? String(setPieces(set)) : '' };
         form.set('items', after === undefined ? [...values.items, line] : [...values.items.slice(0, after + 1), line, ...values.items.slice(after + 1)]);
         setScrollToKey(line.key);
     };
@@ -942,25 +1147,11 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
         }
     };
 
-    /** A line right after this one for another set of the same item: its item, packing and cost copied; its set, packets and groups left to type. */
-    const addSetLine = (index: number) => {
-        const line = values.items[index];
-        const copy = syncQuantity({
-            ...emptyLine(),
-            specific_description_id: line.specific_description_id,
-            description_label: line.description_label,
-            item_packet: line.item_packet,
-            entry_unit: line.entry_unit,
-            pieces_per_packet: line.pieces_per_packet,
-            boxes_per_carton: line.boxes_per_carton,
-            carton_cbm: line.carton_cbm,
-            unit_cost: line.unit_cost,
-        });
-        form.set('items', [...values.items.slice(0, index + 1), copy, ...values.items.slice(index + 1)]);
-    };
-
     /** A new invoice asks first how its lines are entered, until one is chosen, something is typed, or the server reports a line. */
     const choosingEntry = creating && !enteringByHand && values.items.every(isEmptyLine) && !Object.keys(errors).some((key) => key.startsWith('items.'));
+
+    /** A sunglasses invoice has no powers: the lines hide them and the form sends none. */
+    const withPowers = takesPowers(values.category_label);
 
     const lineCard = (line: LineState, index: number) => (
         <LineCard
@@ -971,18 +1162,40 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
             errors={errors}
             canViewCostPrice={canViewCostPrice}
             canRemove={values.items.length > 1}
-            setsMode={colorEntry === 'sets'}
+            withPowers={withPowers}
             scrollIntoView={line.key === scrollToKey}
             onChange={(next) => setLine(index, next)}
             onRemove={() => form.set('items', values.items.filter((_, position) => position !== index))}
-            onAddSet={() => addSetLine(index)}
-            onSetKnown={(set) => knowLineSet(line.key, set)}
         />
     );
 
-    /** By sets, the lines under their sets, in the order each set first shows; a line without a set yet goes under the one it was added for. */
+    const setRow = (line: LineState, index: number, set: ColorSetOption | null) => (
+        <SetLineRow
+            key={line.key}
+            line={line}
+            index={index}
+            set={set}
+            withPowers={withPowers}
+            errors={errors}
+            canRemove
+            scrollIntoView={line.key === scrollToKey}
+            sameItemLine={(descriptionId) => values.items.find((other) => other.key !== line.key && other.specific_description_id === descriptionId)}
+            onChange={(next) => setLine(index, next)}
+            onRemove={() => {
+                const rest = values.items.filter((_, position) => position !== index);
+                form.set('items', rest.length > 0 ? rest : [emptyLine()]);
+            }}
+            onSetKnown={(known) => knowLineSet(line.key, known)}
+        />
+    );
+
+    /**
+     * By sets, the lines under their sets, in the order each set first shows; a line without a set yet goes under the one it was added
+     * for. A line nothing was typed in and no set was started for (the one a new invoice starts with) is not shown, and is not sent.
+     */
     const setGroups: { set: ColorSetOption | null; lines: { line: LineState; index: number }[] }[] = [];
     values.items.forEach((line, index) => {
+        if (isUntouched(line)) return;
         const set = lineSets[line.key] ?? line.planned_set ?? null;
         let group = setGroups.find((other) => (other.set?.value ?? null) === (set?.value ?? null));
         if (!group) {
@@ -997,10 +1210,10 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
      * invoice has none of it yet. The page scrolls to that line.
      */
     const startSet = (set: ColorSetOption) => {
-        setNewSetPicks((picks) => picks + 1);
+        setAddingSet(false);
         const empty = values.items.findIndex((line) => isEmptyLine(line) && !line.planned_set);
         if (empty !== -1) {
-            setLine(empty, { ...values.items[empty], planned_set: set });
+            setLine(empty, { ...values.items[empty], planned_set: set, pieces_per_packet: String(setPieces(set)) });
             setScrollToKey(values.items[empty].key);
             return;
         }
@@ -1064,9 +1277,19 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
             <form
                 onSubmit={(event) => {
                     event.preventDefault();
-                    const unresolvedLine = values.items.find((line) => line.groups.some((group) => group.unmatched_power));
+                    const unresolvedLine = withPowers ? values.items.find((line) => line.groups.some((group) => group.unmatched_power)) : undefined;
                     if (unresolvedLine) {
                         toast.error(t('admin/purchases.excel.unmatched_powers', { rows: unresolvedLine.source_rows ?? '' }));
+                        return;
+                    }
+                    if (colorEntry === 'sets') {
+                        const sending = values.items.filter((line) => !isUntouched(line));
+                        if (sending.length === 0) {
+                            toast.error(t('filament/resources/purchase_invoice.color_entry.add_set_first'));
+                            return;
+                        }
+                        if (sending.length !== values.items.length) form.set('items', sending);
+                        save.mutate(toPayload({ ...values, items: sending }, creating));
                         return;
                     }
                     save.mutate(toPayload(values, creating));
@@ -1224,58 +1447,69 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
                     {!choosingEntry &&
                         (colorEntry === 'sets'
                             ? setGroups.map((group) => (
-                                  <section key={group.set?.value ?? 'none'} className="space-y-3">
-                                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent/40 bg-accent-soft px-3.5 py-2.5">
-                                          <div>
-                                              <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
-                                                  <Palette className="size-4 text-accent" />
-                                                  {group.set ? group.set.label : t('filament/resources/purchase_invoice.color_entry.no_set')}
-                                                  <span className="font-normal text-muted">· {t('filament/resources/purchase_invoice.color_entry.lines_count', { count: number(group.lines.length) })}</span>
-                                              </p>
-                                              {group.set && (
-                                                  <p className="text-xs text-muted">
-                                                      {t('filament/resources/purchase_invoice.color_entry.current_set_packet', {
-                                                          pieces: number(setPieces(group.set)),
-                                                          colors: group.set.colors.map((color) => `${color.color} × ${number(color.pieces)}`).join(' · '),
-                                                      })}
-                                                  </p>
-                                              )}
-                                          </div>
+                                  <section key={group.set?.value ?? 'none'} className="overflow-hidden rounded-xl border border-accent/40 bg-surface">
+                                      <div className="border-b border-accent/30 bg-accent-soft px-3.5 py-2.5">
+                                          <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+                                              <Palette className="size-4 text-accent" />
+                                              {group.set ? group.set.label : t('filament/resources/purchase_invoice.color_entry.no_set')}
+                                              <span className="font-normal text-muted">· {t('filament/resources/purchase_invoice.color_entry.lines_count', { count: number(group.lines.length) })}</span>
+                                          </p>
                                           {group.set && (
+                                              <p className="text-xs text-muted">
+                                                  {t('filament/resources/purchase_invoice.color_entry.current_set_packet', {
+                                                      pieces: number(setPieces(group.set)),
+                                                      colors: group.set.colors.map((color) => `${color.color} × ${number(color.pieces)}`).join(' · '),
+                                                  })}
+                                              </p>
+                                          )}
+                                      </div>
+                                      <SetTable withSetColumn={!group.set} withPowers={withPowers}>
+                                          {group.lines.map(({ line, index }) => setRow(line, index, group.set))}
+                                      </SetTable>
+                                      {group.set && (
+                                          <div className="border-t border-line px-3 py-2.5">
                                               <Button size="sm" icon={<Plus className="size-4" />} onClick={() => addLineFor(group.set, group.lines[group.lines.length - 1].index)}>
                                                   {t('filament/resources/purchase_invoice.color_entry.add_to_set')}
                                               </Button>
-                                          )}
-                                      </div>
-                                      <div className="space-y-3 border-s-2 border-accent/30 ps-3">{group.lines.map(({ line, index }) => lineCard(line, index))}</div>
+                                          </div>
+                                      )}
                                   </section>
                               ))
                             : values.items.map((line, index) => lineCard(line, index)))}
                     {generalErrors.length > 0 && <p className="text-sm text-danger">{generalErrors.join(' ')}</p>}
-                    {!choosingEntry && colorEntry === 'sets' && (
-                        <Card className="border-accent/40">
-                            <CardBody className="space-y-2">
-                                <Field label={t('filament/resources/purchase_invoice.color_entry.new_set')} hint={t('filament/resources/purchase_invoice.color_entry.new_set_hint')} className="max-w-xl">
-                                    {(id) => (
-                                        <SearchSelect
-                                            key={newSetPicks}
-                                            id={id}
-                                            endpoint="/purchase-invoices/color-set-options"
-                                            value={null}
-                                            placeholder={t('filament/resources/purchase_invoice.actions.choose_color_set')}
-                                            onChange={(_, option) => option && startSet(option as ColorSetOption)}
-                                        />
-                                    )}
-                                </Field>
-                                <p className="text-xs text-muted">{t('filament/resources/purchase_invoice.color_entry.hint')}</p>
-                            </CardBody>
-                        </Card>
+                    {!choosingEntry && colorEntry === 'sets' && addingSet && (
+                        <section className="rounded-xl border border-dashed border-accent/50 bg-surface p-3.5">
+                            <div className="mb-2 flex items-center justify-between gap-2">
+                                <p className="flex items-center gap-1.5 text-sm font-semibold">
+                                    <Palette className="size-4 text-accent" />
+                                    {t('filament/resources/purchase_invoice.color_entry.new_set')}
+                                </p>
+                                <Button size="sm" variant="ghost" icon={<X className="size-4" />} aria-label={t('admin.actions.cancel')} onClick={() => setAddingSet(false)} />
+                            </div>
+                            <div className="max-w-xl">
+                                <SearchSelect
+                                    endpoint="/purchase-invoices/color-set-options"
+                                    value={null}
+                                    defaultOpen
+                                    placeholder={t('filament/resources/purchase_invoice.actions.choose_color_set')}
+                                    onChange={(_, option) => option && startSet(option as ColorSetOption)}
+                                />
+                                <p className="mt-1.5 text-xs text-muted">{t('filament/resources/purchase_invoice.color_entry.new_set_hint')}</p>
+                            </div>
+                        </section>
                     )}
-                    {!choosingEntry && (
-                        <Button icon={<Plus className="size-4" />} onClick={() => addLineFor(null)}>
-                            {t('filament/resources/purchase_invoice.actions.add_line')}
-                        </Button>
-                    )}
+                    {!choosingEntry &&
+                        (colorEntry === 'sets' ? (
+                            !addingSet && (
+                                <Button icon={<Plus className="size-4" />} onClick={() => setAddingSet(true)}>
+                                    {t('filament/resources/purchase_invoice.color_entry.new_set')}
+                                </Button>
+                            )
+                        ) : (
+                            <Button icon={<Plus className="size-4" />} onClick={() => addLineFor(null)}>
+                                {t('filament/resources/purchase_invoice.actions.add_line')}
+                            </Button>
+                        ))}
                 </div>
 
                 <Card>

@@ -26,6 +26,8 @@ interface SearchSelectProps {
     initialLabel?: string | null;
     clearable?: boolean;
     id?: string;
+    /** Opens the list as soon as the select shows, for a select that appears because the user asked to choose. */
+    defaultOpen?: boolean;
 }
 
 /** The tallest the list of options gets, the least it shrinks to, and the search field and the space kept around the panel. */
@@ -36,9 +38,9 @@ const SCREEN_MARGIN = 12;
 const PANEL_HEIGHT = LIST_HEIGHT + SEARCH_HEIGHT;
 
 /** A select that searches the server as the user types, for long lists such as the customers or the items. */
-export function SearchSelect({ endpoint, value, onChange, placeholder, query = {}, disabled, invalid, initialLabel, clearable = true, id }: SearchSelectProps) {
+export function SearchSelect({ endpoint, value, onChange, placeholder, query = {}, disabled, invalid, initialLabel, clearable = true, id, defaultOpen = false }: SearchSelectProps) {
     const t = useT();
-    const [open, setOpen] = useState(false);
+    const [open, setOpen] = useState(defaultOpen);
     const [search, setSearch] = useState('');
     const [highlight, setHighlight] = useState(0);
     const [debounced, setDebounced] = useState('');
