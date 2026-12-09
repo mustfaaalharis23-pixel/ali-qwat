@@ -27,6 +27,8 @@ use App\Metrics\Cards\TotalDebtMetric;
 use App\Metrics\Cards\ValueMetric;
 use App\Metrics\Currency;
 use App\Metrics\FormattedValue;
+use App\Metrics\HasSources;
+use App\Metrics\YuanBoxSources;
 use App\Models\CustomerPayment;
 use App\Models\Invoice;
 use App\Models\Order;
@@ -93,12 +95,79 @@ class DashboardController extends Controller
      */
     public function metric(Request $request, string $key): JsonResponse
     {
+        return response()->json(['key' => $key, ...$this->financialCard($key)->toPayload($request->query('range'))]);
+    }
+
+    /**
+     * Where a financial card's number comes from, at the chosen range, for a card that can show it.
+     */
+    public function metricSources(Request $request, string $key): JsonResponse
+    {
+        return response()->json($this->cardWithSources($request, $key)->sources());
+    }
+
+    /**
+     * The rows behind one line of a financial card's sources.
+     */
+    public function metricSourceRows(Request $request, string $key): JsonResponse
+    {
+        return $this->sourceRows($request, $this->cardWithSources($request, $key));
+    }
+
+    /**
+     * Where the yuan box's number comes from.
+     */
+    public function yuanBoxSources(): JsonResponse
+    {
+        Gate::authorize('viewAny', FinancialDashboard::class);
+
+        return response()->json((new YuanBoxSources)->sources());
+    }
+
+    /**
+     * The transfers to China behind the yuan box's sources.
+     */
+    public function yuanBoxSourceRows(Request $request): JsonResponse
+    {
+        Gate::authorize('viewAny', FinancialDashboard::class);
+
+        return $this->sourceRows($request, new YuanBoxSources);
+    }
+
+    /**
+     * The financial card under that key, once the user may see the financial dashboard.
+     */
+    private function financialCard(string $key): ValueMetric
+    {
         Gate::authorize('viewAny', FinancialDashboard::class);
         abort_unless(array_key_exists($key, self::FINANCIAL_CARDS), 404);
 
-        $card = app(self::FINANCIAL_CARDS[$key]);
+        return app(self::FINANCIAL_CARDS[$key]);
+    }
 
-        return response()->json(['key' => $key, ...$card->toPayload($request->query('range'))]);
+    /**
+     * The financial card under that key at the chosen range, when it can show where its number comes from.
+     */
+    private function cardWithSources(Request $request, string $key): ValueMetric&HasSources
+    {
+        $card = $this->financialCard($key);
+        abort_unless($card instanceof HasSources, 404);
+        $card->range = $request->query('range');
+
+        return $card;
+    }
+
+    /**
+     * The rows behind the asked line of those sources, and whether the user may open the invoices they link to.
+     */
+    private function sourceRows(Request $request, HasSources $sources): JsonResponse
+    {
+        $request->validate(['group' => ['required', 'integer'], 'line' => ['required', 'integer']]);
+
+        return response()->json([
+            ...$sources->sourceRows($request->integer('group'), $request->integer('line')),
+            'can_open' => Gate::allows('viewAny', Invoice::class),
+        ]);
     }
 
     /**

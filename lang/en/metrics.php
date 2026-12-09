@@ -56,6 +56,35 @@ return [
         'available' => 'In the yuan box: :amount',
     ],
 
+    'sources' => [
+        'open' => 'Where does it come from?',
+        'sides' => [
+            'input' => 'Came into the box',
+            'output' => 'Went out of the box',
+        ],
+        'invoices' => 'Invoices',
+        'result' => 'In − Out',
+        'remaining' => 'Left in the box',
+        'empty' => 'Nothing came in or went out.',
+        'no_invoices' => 'No invoices.',
+        'back' => 'Back',
+        'open_details' => 'Click any part to see its details',
+        'open_invoice' => 'Open the invoice',
+        'summary' => [
+            'input' => ':amount came into the box, the largest part from ":name" (:share).',
+            'output' => ':amount went out of it, the largest part on ":name" (:share).',
+            'total' => 'So the box holds :amount now.',
+        ],
+        'transfers' => 'Transfers',
+        'payoffs' => 'Payments',
+        'payoffs_report' => 'Payment details',
+        'yuan_summary' => [
+            'input' => ':amount came into the yuan box from the transfers to China (:count of them).',
+            'output' => ':amount went out of it to pay the suppliers, most of it to ":name" (:share).',
+        ],
+        'accountant_balance_note' => 'Supplier invoice payments do not come out of here; they come out of the yuan box, because their dollars left with the "transfer to China". Deleted invoices are not counted.',
+    ],
+
     'cards' => [
         'yuan_box' => 'Yuan box',
         'stock_value' => 'Stock value',

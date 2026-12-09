@@ -56,6 +56,35 @@ return [
         'available' => '人民币钱箱：:amount',
     ],
 
+    'sources' => [
+        'open' => '这个数字从哪里来？',
+        'sides' => [
+            'input' => '进入钱箱',
+            'output' => '流出钱箱',
+        ],
+        'invoices' => '发票数',
+        'result' => '流入 − 流出',
+        'remaining' => '钱箱余额',
+        'empty' => '没有任何流入或流出。',
+        'no_invoices' => '没有发票。',
+        'back' => '返回',
+        'open_details' => '点击任意部分查看详情',
+        'open_invoice' => '打开发票',
+        'summary' => [
+            'input' => '进入钱箱 :amount，其中最大部分来自":name"（:share）。',
+            'output' => '流出 :amount，其中最大部分用于":name"（:share）。',
+            'total' => '因此钱箱目前有 :amount。',
+        ],
+        'transfers' => '汇款笔数',
+        'payoffs' => '付款笔数',
+        'payoffs_report' => '付款明细',
+        'yuan_summary' => [
+            'input' => '汇往中国的款项为人民币钱箱带来 :amount（共 :count 笔）。',
+            'output' => '流出 :amount 用于支付供应商，最多付给":name"（:share）。',
+        ],
+        'accountant_balance_note' => '供应商发票的付款不从这里支出，而是从人民币钱箱支出，因为其美元已随"汇往中国"流出。已删除的发票不计算在内。',
+    ],
+
     'cards' => [
         'yuan_box' => '人民币钱箱',
         'stock_value' => '库存价值',

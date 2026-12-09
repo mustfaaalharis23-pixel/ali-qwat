@@ -31,6 +31,7 @@ use App\Models\Supplier;
 use App\Models\User;
 use App\Reports\GoldenReport;
 use App\Reports\ItemSalesReport;
+use App\Reports\PayoffsReport;
 use App\Reports\ProfitAndLossReport;
 use App\Reports\PurchasesReport;
 use App\Reports\Report;
@@ -102,6 +103,7 @@ class NavigationController extends Controller
         ['report' => ProfitAndLossReport::class, 'group' => 'accounting', 'sort' => 1, 'icon' => 'o-scale'],
         ['report' => SalesReport::class, 'group' => 'reports', 'sort' => 200, 'icon' => 'o-presentation-chart-line'],
         ['report' => PurchasesReport::class, 'group' => 'reports', 'sort' => 201, 'icon' => 'o-shopping-cart'],
+        ['report' => PayoffsReport::class, 'group' => 'reports', 'sort' => 204, 'icon' => 'o-banknotes'],
         ['report' => ItemSalesReport::class, 'group' => 'reports', 'sort' => 202, 'icon' => 'o-chart-bar'],
         ['report' => GoldenReport::class, 'group' => 'reports', 'sort' => 203, 'icon' => 'o-trophy'],
     ];

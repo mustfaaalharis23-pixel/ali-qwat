@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeftRight, Send } from 'lucide-react';
+import { ArrowLeftRight, ListTree, Send } from 'lucide-react';
 import { api } from '../../lib/api';
 import { cn, money, number } from '../../lib/format';
 import { useForm, useSave } from '../../lib/form';
 import { useT } from '../../lib/i18n';
 import { Button, ConfirmDialog, DescriptionList, Field, Modal, MoneyInput, Select, Skeleton, Textarea, toast } from '../../components/ui';
 import { InfoButton, RemoteMetric } from '../../components/MetricCard';
+import { SourcesModal } from '../../components/MetricSources';
 import { PageHeader } from '../../components/PageHeader';
 import { QueryError } from '../../pages/NotFound';
 
@@ -153,6 +154,7 @@ function YuanBoxCard() {
     const t = useT();
     const key = (name: string, replace?: Record<string, string | number>) => t(`metrics.yuan_box.${name}`, replace);
     const [open, setOpen] = useState(false);
+    const [showSources, setShowSources] = useState(false);
     const form = useForm({ dollars: '', yuan: '', notes: '' });
     const { data } = useQuery({ queryKey: ['dashboard', 'yuan-box'], queryFn: () => api.get<YuanBoxData>('/dashboard/yuan-box') });
     const transfer = useSave((body: { dollars: number; yuan: number; notes: string | null }) => api.post<{ message: string }>('/dashboard/yuan-box/transfer', body), {
@@ -193,12 +195,22 @@ function YuanBoxCard() {
                         </p>
                     )}
                 </div>
-                {data?.can_transfer && (
-                    <Button variant="primary" icon={<Send className="size-4" />} onClick={() => setOpen(true)}>
-                        {key('transfer')}
-                    </Button>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                    {data && (
+                        <button type="button" onClick={() => setShowSources(true)} className="flex items-center gap-1 rounded-md px-1.5 py-1 text-[12px] font-medium text-accent transition-colors hover:bg-accent-soft">
+                            <ListTree className="size-3.5" />
+                            {t('metrics.sources.open')}
+                        </button>
+                    )}
+                    {data?.can_transfer && (
+                        <Button variant="primary" icon={<Send className="size-4" />} onClick={() => setOpen(true)}>
+                            {key('transfer')}
+                        </Button>
+                    )}
+                </div>
             </div>
+
+            <SourcesModal endpoint="/dashboard/yuan-box" open={showSources} onClose={() => setShowSources(false)} />
 
             <Modal
                 open={open}

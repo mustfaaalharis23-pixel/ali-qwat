@@ -2,12 +2,16 @@
 
 namespace App\Invoices;
 
+use App\Enums\InvoiceType;
 use App\Metrics\Currency;
 use App\Metrics\FormattedValue;
 use App\Metrics\Period;
+use App\Models\GeneralDescription;
 use App\Models\Invoice;
 use App\Models\Payoff;
+use App\Models\Supplier;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -56,6 +60,88 @@ class YuanBox
             ->first();
 
         return round((float) $sums->came_in - (float) $sums->went_out, 2);
+    }
+
+    /**
+     * Where the yuan in the box came from and where they went: the transfers to China under their description, and the payoffs
+     * by the supplier of their invoice, each with how many there are. The transfers minus the payoffs are yuan() exactly.
+     * Each line is in the shape SourcesPayload reads, and a deleted supplier or description keeps its name.
+     *
+     * @return list<array{type: InvoiceType, group_id: int, group: string, line_id: int, line: string, amount: float, count: int}>
+     */
+    public function sources(): array
+    {
+        $transfers = Invoice::query()->yuanTransfers()
+            ->toBase()
+            ->selectRaw('general_description_id as id, count(*) as count, COALESCE(SUM(amount_cny), 0) as amount')
+            ->groupBy('general_description_id')
+            ->get();
+
+        $payoffs = Payoff::query()
+            ->join('invoices', 'invoices.id', '=', 'payoffs.invoice_id')
+            ->toBase()
+            ->selectRaw('invoices.supplier_id as id, count(*) as count, SUM(payoffs.amount) as amount')
+            ->groupBy('invoices.supplier_id')
+            ->get();
+
+        return [
+            ...$this->asLines(InvoiceType::Input, $transfers, GeneralDescription::withTrashed()->whereIn('id', $transfers->pluck('id'))->pluck('name', 'id')),
+            ...$this->asLines(InvoiceType::Output, $payoffs, Supplier::withTrashed()->whereIn('id', $payoffs->pluck('id'))->pluck('name_ar', 'id')),
+        ];
+    }
+
+    /**
+     * The transfers to China under that description, the newest first, with the yuan each one brought.
+     *
+     * @return list<array{id: int, name: string, date: string, amount: float}>
+     */
+    public function transfers(int $generalDescriptionId): array
+    {
+        return Invoice::query()->yuanTransfers()
+            ->where('general_description_id', $generalDescriptionId)
+            ->orderByDesc('date')
+            ->orderByDesc('id')
+            ->get(['id', 'name', 'date', 'amount_cny'])
+            ->map(fn (Invoice $transfer): array => [
+                'id' => $transfer->id,
+                'name' => (string) $transfer->name,
+                'date' => $transfer->date->toDateString(),
+                'amount' => (float) $transfer->amount_cny,
+            ])
+            ->all();
+    }
+
+    /**
+     * The day of the first payoff, or null when nothing was paid yet.
+     */
+    public function firstPayoffDate(): ?string
+    {
+        $date = Payoff::query()->min('date');
+
+        return $date === null ? null : CarbonImmutable::parse($date)->toDateString();
+    }
+
+    /**
+     * Sums of one side as lines, each its own group, named from the given names.
+     *
+     * @param  Collection<int, object>  $sums
+     * @param  Collection<int|string, string>  $names
+     * @return list<array{type: InvoiceType, group_id: int, group: string, line_id: int, line: string, amount: float, count: int}>
+     */
+    private function asLines(InvoiceType $type, Collection $sums, Collection $names): array
+    {
+        return $sums
+            ->map(fn (object $sum): array => [
+                'type' => $type,
+                'group_id' => (int) $sum->id,
+                'group' => (string) $names[$sum->id],
+                'line_id' => (int) $sum->id,
+                'line' => (string) $names[$sum->id],
+                'amount' => (float) $sum->amount,
+                'count' => (int) $sum->count,
+            ])
+            ->values()
+            ->all();
     }
 
     /**

@@ -5,6 +5,7 @@ namespace App\Metrics\Cards;
 use App\Metrics\Calculation;
 use App\Metrics\Currency;
 use App\Metrics\FormattedValue;
+use App\Metrics\HasSources;
 use App\Metrics\MetricRange;
 
 /**
@@ -85,9 +86,10 @@ abstract class ValueMetric
     }
 
     /**
-     * The card as the admin application shows it: its label, its number at the chosen range, the ranges it offers, and its info.
+     * The card as the admin application shows it: its label, its number at the chosen range, the ranges it offers, its info,
+     * and whether it can show where its number comes from (see HasSources).
      *
-     * @return array{label: string, value: array{number: string, currency: ?string, raw: float}, range: string, ranges: list<array{value: string, label: string}>, explanation: string, example: string}
+     * @return array{label: string, value: array{number: string, currency: ?string, raw: float}, range: string, ranges: list<array{value: string, label: string}>, explanation: string, example: string, has_sources: bool}
      */
     public function toPayload(?string $range = null): array
     {
@@ -103,6 +105,7 @@ abstract class ValueMetric
             'ranges' => array_map(fn (MetricRange $range): array => ['value' => $range->value, 'label' => $range->getLabel()], $this->ranges()),
             'explanation' => $this->explanation(),
             'example' => $this->example(),
+            'has_sources' => $this instanceof HasSources,
         ];
     }
 }

@@ -8,6 +8,7 @@ use App\Metrics\FormattedValue;
 use App\Models\Supplier;
 use App\Reports\GoldenReport;
 use App\Reports\ItemSalesReport;
+use App\Reports\PayoffsReport;
 use App\Reports\PurchasesReport;
 use App\Reports\Report;
 use App\Reports\SalesReport;
@@ -17,7 +18,7 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * The period reports of the admin application: sales, purchases, item sales, and the golden report.
+ * The period reports of the admin application: sales, purchases, item sales, the golden report, and the payoffs.
  *
  * Every report is its own class in app/Reports, so the rows and the totals are worked out there.
  * A report opens on the last three months until today, and a period is a single day when it has no end. As in the panel,
@@ -35,6 +36,7 @@ class ReportController extends Controller
         'purchases' => PurchasesReport::class,
         'item-sales' => ItemSalesReport::class,
         'golden' => GoldenReport::class,
+        'payoffs' => PayoffsReport::class,
     ];
 
     /**

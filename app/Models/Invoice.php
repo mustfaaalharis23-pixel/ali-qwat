@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -508,6 +509,95 @@ class Invoice extends BaseModel
         $sentToChina = (float) $period->applyTo(static::query()->yuanTransfers(), 'date')->sum('paid_amount');
 
         return round($revenues - $generalExpenses - $sentToChina, 2);
+    }
+
+    /**
+     * Where the accountant's box comes from: the lines of the very invoices accountantBalance() adds up, summed under the general
+     * description of their invoice and their own specific description, each with the side of the box it is on (input adds, output
+     * takes away) and the number of invoices it is on. A general invoice is always fully paid and its amount is the sum of its lines,
+     * so the input lines minus the output lines are the box exactly. A deleted description keeps its name.
+     * Each line is in the shape SourcesPayload reads: the general description is its group, and the specific description its line.
+     *
+     * @return list<array{type: InvoiceType, group_id: int, group: string, line_id: int, line: string, amount: float, count: int}>
+     */
+    public static function accountantBalanceSources(Period $period): array
+    {
+        $lines = collect(static::accountantBalanceSides($period))->flatMap(fn (array $side): array => static::accountantBalanceLines($side['invoices'])
+            ->selectRaw('invoices.general_description_id, invoice_items.specific_description_id, sum(invoice_items.price) as amount, count(distinct invoice_items.invoice_id) as invoices')
+            ->groupBy('invoices.general_description_id', 'invoice_items.specific_description_id')
+            ->get()
+            ->map(fn (object $line): array => [...(array) $line, 'type' => $side['type']])
+            ->all());
+
+        $generalNames = GeneralDescription::withTrashed()->whereIn('id', $lines->pluck('general_description_id'))->pluck('name', 'id');
+        $specificNames = SpecificDescription::withTrashed()->whereIn('id', $lines->pluck('specific_description_id'))->pluck('name', 'id');
+
+        return $lines
+            ->map(fn (array $line): array => [
+                'type' => $line['type'],
+                'group_id' => (int) $line['general_description_id'],
+                'group' => (string) $generalNames[$line['general_description_id']],
+                'line_id' => (int) $line['specific_description_id'],
+                'line' => (string) $specificNames[$line['specific_description_id']],
+                'amount' => (float) $line['amount'],
+                'count' => (int) $line['invoices'],
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * The invoices behind one line of accountantBalanceSources(): the invoices of the box under that general description with lines
+     * under that specific description, each with the sum of those lines, the newest first.
+     *
+     * @return list<array{id: int, name: string, date: string, amount: float}>
+     */
+    public static function accountantBalanceSourceInvoices(Period $period, int $generalDescriptionId, int $specificDescriptionId): array
+    {
+        return collect(static::accountantBalanceSides($period))
+            ->flatMap(fn (array $side): array => static::accountantBalanceLines($side['invoices'])
+                ->where('invoices.general_description_id', $generalDescriptionId)
+                ->where('invoice_items.specific_description_id', $specificDescriptionId)
+                ->selectRaw('invoices.id, invoices.name, invoices.date, sum(invoice_items.price) as amount')
+                ->groupBy('invoices.id', 'invoices.name', 'invoices.date')
+                ->get()
+                ->all())
+            ->sortBy([['date', 'desc'], ['id', 'desc']])
+            ->map(fn (object $invoice): array => [
+                'id' => (int) $invoice->id,
+                'name' => (string) $invoice->name,
+                'date' => CarbonImmutable::parse($invoice->date)->toDateString(),
+                'amount' => (float) $invoice->amount,
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * The invoices accountantBalance() adds up inside the period, by the side of the box they are on.
+     *
+     * @return list<array{type: InvoiceType, invoices: Builder<self>}>
+     */
+    private static function accountantBalanceSides(Period $period): array
+    {
+        return [
+            ['type' => InvoiceType::Input, 'invoices' => $period->applyTo(static::query()->revenues(), 'date')],
+            ['type' => InvoiceType::Output, 'invoices' => $period->applyTo(static::query()->generalExpenses(), 'date')],
+            ['type' => InvoiceType::Output, 'invoices' => $period->applyTo(static::query()->yuanTransfers(), 'date')],
+        ];
+    }
+
+    /**
+     * The lines of those invoices, next to their invoice, as a plain query to sum.
+     *
+     * @param  Builder<self>  $invoices
+     */
+    private static function accountantBalanceLines(Builder $invoices): QueryBuilder
+    {
+        return InvoiceItem::query()
+            ->join('invoices', 'invoices.id', '=', 'invoice_items.invoice_id')
+            ->whereIn('invoice_items.invoice_id', $invoices->select('id'))
+            ->toBase();
     }
 
     /**

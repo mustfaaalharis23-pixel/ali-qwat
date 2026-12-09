@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Banknote, Hash, Info } from 'lucide-react';
+import { Banknote, Hash, Info, ListTree } from 'lucide-react';
 import { api, type Query } from '../lib/api';
 import { cn } from '../lib/format';
 import { useT } from '../lib/i18n';
 import { Modal, Skeleton } from './ui';
+import { SourcesModal } from './MetricSources';
 
 export interface MetricPayload {
     key?: string;
@@ -14,6 +15,8 @@ export interface MetricPayload {
     ranges: { value: string; label: string }[];
     explanation: string;
     example: string;
+    /** Whether the card can show where its number comes from, at `{endpoint}/sources`. */
+    has_sources?: boolean;
 }
 
 /** The info button of a card: its explanation and a simple example, in a dialog. */
@@ -42,7 +45,8 @@ export function InfoButton({ title, explanation, example }: { title: ReactNode; 
 }
 
 /** A number card as the server describes it, with its range list when it offers more than one. */
-export function MetricView({ metric, onRange, loading, className, tone, icon }: { metric?: MetricPayload; onRange?: (range: string) => void; loading?: boolean; className?: string; tone?: 'danger' | 'success'; icon?: ReactNode }) {
+export function MetricView({ metric, onRange, onSources, loading, className, tone, icon }: { metric?: MetricPayload; onRange?: (range: string) => void; onSources?: () => void; loading?: boolean; className?: string; tone?: 'danger' | 'success'; icon?: ReactNode }) {
+    const t = useT();
     const isMoney = Boolean(metric?.value.currency);
     const raw = metric?.value.raw;
     const negative = typeof raw === 'number' && raw < 0;
@@ -73,14 +77,22 @@ export function MetricView({ metric, onRange, loading, className, tone, icon }: 
                     {metric && <InfoButton title={metric.label} explanation={metric.explanation} example={metric.example} />}
                 </div>
             </div>
-            {metric && !loading ? (
-                <p className={cn('flex items-baseline gap-1.5', tone === 'danger' || negative ? 'text-danger' : tone === 'success' ? 'text-success' : 'text-ink')}>
-                    <span className="num text-[28px] leading-none font-semibold tracking-[-0.02em]">{metric.value.number}</span>
-                    {metric.value.currency && <span className="text-[13px] font-medium text-faint">{metric.value.currency}</span>}
-                </p>
-            ) : (
-                <Skeleton className="h-7 w-36" />
-            )}
+            <div className="flex flex-wrap items-end justify-between gap-2">
+                {metric && !loading ? (
+                    <p className={cn('flex items-baseline gap-1.5', tone === 'danger' || negative ? 'text-danger' : tone === 'success' ? 'text-success' : 'text-ink')}>
+                        <span className="num text-[28px] leading-none font-semibold tracking-[-0.02em]">{metric.value.number}</span>
+                        {metric.value.currency && <span className="text-[13px] font-medium text-faint">{metric.value.currency}</span>}
+                    </p>
+                ) : (
+                    <Skeleton className="h-7 w-36" />
+                )}
+                {metric?.has_sources && onSources && (
+                    <button type="button" onClick={onSources} className="flex items-center gap-1 rounded-md px-1.5 py-1 text-[12px] font-medium text-accent transition-colors hover:bg-accent-soft">
+                        <ListTree className="size-3.5" />
+                        {t('metrics.sources.open')}
+                    </button>
+                )}
+            </div>
         </div>
     );
 }
@@ -88,10 +100,16 @@ export function MetricView({ metric, onRange, loading, className, tone, icon }: 
 /** A card that reads itself from the API and asks again when its range changes. */
 export function RemoteMetric({ endpoint, query, className, icon }: { endpoint: string; query?: Query; className?: string; icon?: ReactNode }) {
     const [range, setRange] = useState<string | undefined>();
+    const [showSources, setShowSources] = useState(false);
     const { data, isFetching } = useQuery({
         queryKey: ['metric', endpoint, range, query],
         queryFn: () => api.get<MetricPayload>(endpoint, { ...query, range }),
         placeholderData: (previous) => previous,
     });
-    return <MetricView metric={data} onRange={setRange} loading={isFetching && !data} className={className} icon={icon} />;
+    return (
+        <>
+            <MetricView metric={data} onRange={setRange} onSources={() => setShowSources(true)} loading={isFetching && !data} className={className} icon={icon} />
+            {data?.has_sources && <SourcesModal endpoint={endpoint} query={{ ...query, range }} open={showSources} onClose={() => setShowSources(false)} />}
+        </>
+    );
 }
