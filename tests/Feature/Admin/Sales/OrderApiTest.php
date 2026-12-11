@@ -515,7 +515,7 @@ class OrderApiTest extends SalesTestCase
     public function test_retail_sale_requires_a_color_from_the_selected_packet(): void
     {
         [$item, $mix] = $this->mixedPackets();
-        $otherColor = Color::factory()->create();
+        $otherColor = Color::factory()->create(['name' => 'Green']);
         $sale = $this->retailSale($item, $mix);
         $this->actingAs($this->superUser());
 
