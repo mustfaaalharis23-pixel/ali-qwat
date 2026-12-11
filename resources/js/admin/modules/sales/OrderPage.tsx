@@ -47,7 +47,16 @@ export function OrderPage() {
             <PageHeader
                 breadcrumbs={[{ label: t('filament/resources/order.plural_label'), to: '/orders' }, { label: `#${order.id}` }]}
                 title={`${t('filament/resources/order.label')} #${order.id}`}
-                badge={order.deleted_at ? <Badge tone="danger">{t('admin.actions.deleted')}</Badge> : <EnumBadgeView value={order.payment_type} />}
+                badge={
+                    order.deleted_at ? (
+                        <Badge tone="danger">{t('admin.actions.deleted')}</Badge>
+                    ) : (
+                        <span className="inline-flex items-center gap-1.5">
+                            <EnumBadgeView value={order.payment_type} />
+                            {order.sale_type?.value === 'retail' && <EnumBadgeView value={order.sale_type} />}
+                        </span>
+                    )
+                }
                 actions={
                     <>
                         {order.print && <PrintMenu links={order.print} />}
@@ -169,7 +178,11 @@ export function OrderPage() {
                                         </td>
                                         <td className="px-4 py-3 text-end tabular-nums">
                                             {number(line.quantity)}
-                                            <p className="text-xs text-muted">{t('filament/resources/order.packets_and_pieces', { packets: number(line.packets), pieces: number(line.pieces) })}</p>
+                                            <p className="text-xs text-muted">
+                                                {line.is_by_piece
+                                                    ? t('filament/resources/order.checkout.pieces', { value: number(line.pieces) })
+                                                    : t('filament/resources/order.packets_and_pieces', { packets: number(line.packets), pieces: number(line.pieces) })}
+                                            </p>
                                         </td>
                                         <td className="px-4 py-3 text-end tabular-nums">{number(line.price)}</td>
                                         <td className="px-4 py-3 text-end font-medium tabular-nums">{number(line.total_price)}</td>

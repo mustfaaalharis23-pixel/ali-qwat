@@ -25,7 +25,8 @@ export interface ItemRow {
     category?: { id: number; name: string } | null;
     pieces_per_packet: number | null;
     sale_price: number;
-    piece_sale_price: number;
+    piece_sale_price: number | null;
+    retail_piece_price: number;
     cost_price?: number;
     piece_cost_price?: number;
     profit_margin?: number;

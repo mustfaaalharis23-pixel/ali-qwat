@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\OrderPaymentType;
+use App\Enums\OrderSaleType;
 use App\Metrics\Period;
 use App\Observers\StockObserver;
 use Database\Factories\OrderFactory;
@@ -28,6 +29,7 @@ use Illuminate\Validation\ValidationException;
     'down_payment',
     'weekly_payment',
     'dinar_rate',
+    'sale_type',
 ])]
 class Order extends BaseModel
 {
@@ -43,6 +45,15 @@ class Order extends BaseModel
     public const float MIN_DINAR_RATE = 100;
 
     public const float MAX_DINAR_RATE = 300;
+
+    /**
+     * An order is sold wholesale unless it is said to be retail.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'sale_type' => 'wholesale',
+    ];
 
     /**
      * An order that has payments on it cannot be deleted; its payments are deleted first.
@@ -270,19 +281,23 @@ class Order extends BaseModel
 
     /**
      * A price in dollars in dinars at the rate, rounded up to 250 dinars, from the exact cents and the exact rate, so the shop never
-     * sells for less than the price. 2.40 $ at 170 is 4,080 dinars, so 4,250. This is the only way a price becomes dinars.
+     * sells for less than the price. A price shared by several units is divided before rounding.
      */
-    public static function priceInDinars(float $dollars, float $dinarRate): float
+    public static function priceInDinars(float $dollars, float $dinarRate, int $units = 1): float
     {
-        return self::stepsOf250Up((int) round($dollars * 100) * (int) round($dinarRate * 100), 250_000);
+        return self::stepsOf250Up((int) round($dollars * 100) * (int) round($dinarRate * 100), 250_000 * $units);
     }
 
     /**
-     * A sold line in dinars: the price of its dozen in dinars × its dozens, rounded up to 250 again for a packet of part of a dozen.
-     * A dozen of 2,250 dinars in a packet of 5 pieces is 937.5 dinars, so 1,000.
+     * A retail line charges its rounded unit price for each piece. Packet sales and older lines
+     * without a recorded unit price use the rounded dozen price and round the line up to 250.
      */
-    public static function lineInDinars(float $dozenPrice, int $pieces, float $dinarRate): float
+    public static function lineInDinars(float $dozenPrice, int $pieces, float $dinarRate, ?float $piecePriceDinars = null): float
     {
+        if ($piecePriceDinars !== null) {
+            return $piecePriceDinars * $pieces;
+        }
+
         return self::stepsOf250Up((int) self::priceInDinars($dozenPrice, $dinarRate) * $pieces, Item::PIECES_IN_A_DOZEN * 250);
     }
 
@@ -381,6 +396,7 @@ class Order extends BaseModel
     {
         return [
             'payment_type' => OrderPaymentType::class,
+            'sale_type' => OrderSaleType::class,
             'date' => 'date',
             'amount' => 'float',
             'total_amount' => 'float',

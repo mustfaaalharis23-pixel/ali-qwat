@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Admin\Sales;
 
 use App\Admin\Pages\InvoicePrinting;
 use App\Enums\OrderPaymentType;
+use App\Enums\OrderSaleType;
+use App\Enums\Package;
 use App\Http\Controllers\Admin\Concerns\ListsRecords;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Admin\Sales\OrderResource;
@@ -11,7 +13,6 @@ use App\Http\Resources\Admin\Sales\SalesPayload;
 use App\Models\Color;
 use App\Models\CustomerPayment;
 use App\Models\CustomerPaymentOrder;
-use App\Models\Item;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Orders\Checkout\Checkout;
@@ -92,7 +93,7 @@ class OrderController extends Controller
         $seesCost = SalesPayload::seesCost();
         $resource = new OrderResource($record);
         $colorNames = Color::withTrashed()
-            ->whereIn('id', $record->items->flatMap(fn (OrderItem $line): array => array_column(Item::colorMix($line->colors), 'color_id'))->unique()->all())
+            ->whereIn('id', $record->items->flatMap(fn (OrderItem $line): array => array_column($line->displayColors(), 'color_id'))->unique()->all())
             ->pluck('name', 'id');
 
         return response()->json(['data' => [
@@ -109,10 +110,11 @@ class OrderController extends Controller
                 'colors' => array_map(fn (array $color): array => [
                     'name' => (string) ($colorNames[$color['color_id']] ?? ''),
                     'pieces' => $color['pieces'],
-                ], Item::colorMix($line->colors)),
+                ], $line->displayColors()),
                 'quantity' => (float) $line->quantity,
                 'packets' => round($line->packets(), 2),
                 'pieces' => (float) $line->pieces,
+                'is_by_piece' => $line->package === Package::Piece,
                 'price' => (float) $line->price,
                 'total_price' => (float) $line->total_price,
                 'cost_price' => $seesCost ? (float) $line->cost_price : null,
@@ -152,11 +154,14 @@ class OrderController extends Controller
             'dinar_rate' => $order->dinar_rate,
             'discount_dinars' => $order->discount_dinars,
             'has_payments' => $order->allocations()->exists(),
+            'sale_type' => $order->sale_type->value,
             'lines' => array_values(array_map(fn (array $line): array => [
                 'item_id' => $line['item_id'],
                 'lens_power_id' => $line['lens_power_id'],
                 'colors' => $line['colors'],
-                'packets' => $line['packets'],
+                ...($order->sale_type === OrderSaleType::Retail
+                    ? ['pieces' => $line['pieces'], 'sold_color_id' => $line['sold_color_id']]
+                    : ['packets' => $line['packets']]),
             ], (new CheckoutCart($order))->savedLines())),
         ]]);
     }
@@ -166,7 +171,10 @@ class OrderController extends Controller
      */
     public function checkout(Request $request): JsonResponse
     {
-        $request->validate(['order_id' => ['nullable', 'integer']]);
+        $request->validate([
+            'order_id' => ['nullable', 'integer'],
+            'dinar_rate' => ['nullable', 'numeric'],
+        ], attributes: ['dinar_rate' => __('filament/resources/order.fields.dinar_rate')]);
         $order = $request->filled('order_id') ? Order::query()->findOrFail($request->integer('order_id')) : null;
         Gate::authorize($order === null ? 'create' : 'update', $order ?? Order::class);
 
@@ -185,21 +193,7 @@ class OrderController extends Controller
     {
         Gate::authorize('create', Order::class);
 
-        $data = $this->validated($request);
-        $cart = $this->cartOf($request);
-
-        $order = app(Checkout::class)->handle($request->user(), new CheckoutData(
-            customerId: filled($data['customer_id'] ?? null) ? (int) $data['customer_id'] : null,
-            paymentType: OrderPaymentType::tryFrom((string) ($data['payment_type'] ?? '')),
-            date: $data['date'],
-            lines: $cart->lines(),
-            notes: $data['notes'] ?? null,
-            downPayment: filled($data['down_payment'] ?? null) ? (float) $data['down_payment'] : null,
-            weeklyPayment: filled($data['weekly_payment'] ?? null) ? (float) $data['weekly_payment'] : null,
-            discount: $cart->discount(),
-            dinarRate: filled($data['dinar_rate'] ?? null) ? (float) $data['dinar_rate'] : null,
-            discountDinars: $cart->discountDinars(),
-        ));
+        $order = $this->saveCart($request);
 
         return response()->json(['data' => ['id' => $order->id], 'message' => __('admin/sales.orders.created')], 201);
     }
@@ -212,20 +206,7 @@ class OrderController extends Controller
     {
         Gate::authorize('update', $order);
 
-        $data = $this->validated($request);
-        $cart = $this->cartOf($request, $order);
-
-        app(UpdateOrder::class)->handle($order, new CheckoutData(
-            customerId: filled($data['customer_id'] ?? null) ? (int) $data['customer_id'] : (int) $order->customer_id,
-            paymentType: OrderPaymentType::tryFrom((string) ($data['payment_type'] ?? '')) ?? $order->payment_type,
-            date: $data['date'],
-            lines: $cart->lines(),
-            notes: $data['notes'] ?? null,
-            weeklyPayment: filled($data['weekly_payment'] ?? null) ? (float) $data['weekly_payment'] : null,
-            discount: $cart->discount(),
-            dinarRate: filled($data['dinar_rate'] ?? null) ? (float) $data['dinar_rate'] : null,
-            discountDinars: $cart->discountDinars(),
-        ));
+        $this->saveCart($request, $order);
 
         return response()->json(['data' => ['id' => $order->id], 'message' => __('admin.actions.saved')]);
     }
@@ -300,11 +281,11 @@ class OrderController extends Controller
             'discount_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'dinar_rate' => ['nullable', 'numeric'],
             'discount_dinars' => ['nullable', 'numeric', 'min:0'],
+            'quote_token' => ['sometimes', 'required', 'string', 'size:64'],
             'lines' => ['present', 'array'],
-            'lines.*.item_id' => ['required', 'integer'],
             'lines.*.lens_power_id' => ['nullable', 'integer'],
             'lines.*.colors' => ['nullable', 'array'],
-            'lines.*.packets' => ['required', 'integer', 'min:1'],
+            'lines.*.sold_color_id' => ['nullable', 'integer', 'min:1'],
         ], attributes: [
             'customer_id' => __('filament/resources/order.fields.customer_id'),
             'payment_type' => __('filament/resources/order.fields.payment_type'),
@@ -317,30 +298,46 @@ class OrderController extends Controller
             'dinar_rate' => __('filament/resources/order.fields.dinar_rate'),
             'discount_dinars' => __('filament/resources/order.fields.discount'),
             'lines' => __('filament/resources/order.fields.items'),
-            'lines.*.packets' => __('filament/resources/order.fields.packets'),
         ]);
     }
 
     /**
-     * The cart of the request. An empty cart is refused, as on the panel.
-     *
-     * @throws ValidationException
+     * Compare the cashier's preview and save under the same order and item locks.
      */
-    private function cartOf(Request $request, ?Order $order = null): CheckoutCart
+    private function saveCart(Request $request, ?Order $order = null): Order
     {
-        $cart = CheckoutCart::from([
-            'lines' => $request->input('lines', []),
-            'discount' => $request->input('discount'),
-            'discount_dinars' => $request->input('discount_dinars'),
-            'discount_percent' => $request->input('discount_percent'),
-            'dinar_rate' => $request->input('dinar_rate'),
-        ], $order);
+        $data = $this->validated($request);
 
-        if ($cart->isEmpty()) {
-            throw ValidationException::withMessages(['lines' => __('filament/resources/order.checkout.cart_empty')]);
-        }
+        return DB::transaction(function () use ($request, $data, $order): Order {
+            $order?->refreshForUpdate();
+            $cart = CheckoutCart::from($request->only('lines', 'discount', 'discount_dinars', 'discount_percent', 'dinar_rate', 'sale_type'), $order);
+            if ($cart->isEmpty()) {
+                throw ValidationException::withMessages(['lines' => __('filament/resources/order.checkout.cart_empty')]);
+            }
 
-        return $cart;
+            $summary = $cart->cartSummary(lockItems: true);
+            if (isset($data['quote_token']) && ! hash_equals($summary['quoteToken'], $data['quote_token'])) {
+                throw ValidationException::withMessages(['quote_token' => __('orders.validation.quote_changed')]);
+            }
+
+            $checkout = new CheckoutData(
+                customerId: isset($data['customer_id']) ? (int) $data['customer_id'] : $order?->customer_id,
+                paymentType: OrderPaymentType::tryFrom((string) ($data['payment_type'] ?? '')) ?? $order?->payment_type,
+                date: $data['date'],
+                lines: $cart->lines(),
+                notes: $data['notes'] ?? null,
+                downPayment: $order === null && isset($data['down_payment']) ? (float) $data['down_payment'] : null,
+                weeklyPayment: isset($data['weekly_payment']) ? (float) $data['weekly_payment'] : null,
+                discount: $summary['discount'],
+                dinarRate: $order === null || isset($data['dinar_rate']) || isset($data['quote_token']) ? $summary['dinarRate'] : null,
+                discountDinars: $summary['discountDinars'],
+                saleType: $cart->isRetail() ? OrderSaleType::Retail : OrderSaleType::Wholesale,
+            );
+
+            return $order === null
+                ? app(Checkout::class)->handle($request->user(), $checkout)
+                : app(UpdateOrder::class)->handle($order, $checkout);
+        });
     }
 
     /**

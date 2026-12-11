@@ -18,7 +18,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
-#[Fillable(['name', 'image', 'description', 'is_active', 'supplier_id', 'item_category_id', 'sale_price', 'pieces_per_packet'])]
+#[Fillable(['name', 'image', 'description', 'is_active', 'supplier_id', 'item_category_id', 'sale_price', 'piece_sale_price', 'pieces_per_packet'])]
 class Item extends BaseModel
 {
     /**
@@ -151,7 +151,8 @@ class Item extends BaseModel
             'confirmedBatches' => fn (HasMany $query): HasMany => $query->orderBy('id'),
             'confirmedBatches.lensPower' => fn (BelongsTo $query): BelongsTo => $query->withTrashed(),
             'confirmedBatches.invoiceItem.colors.color' => fn (BelongsTo $query): BelongsTo => $query->withTrashed(),
-            'soldLines' => fn (HasMany $query): HasMany => $query->select(['id', 'item_id', 'lens_power_id', 'colors', 'pieces']),
+            'confirmedBatches.colors',
+            'soldLines' => fn (HasMany $query): HasMany => $query->select(['id', 'order_id', 'item_id', 'lens_power_id', 'colors', 'sold_color_id', 'pieces']),
         ];
     }
 
@@ -495,13 +496,17 @@ class Item extends BaseModel
      * The seller chooses the type, and a sale takes only from it.
      *
      * @param  array<int, array{color_id: mixed, pieces: mixed}>|null  $colors
+     * @return array{pieces: float, packets: int, pieces_by_color: array<int, float>}
      */
-    public function availablePiecesOfPacketType(?int $lensPowerId, ?array $colors): float
+    public function availableStockOfPacketType(?int $lensPowerId, ?array $colors, ?int $exceptLineId = null): array
     {
         $key = self::packetTypeKey($lensPowerId, $colors);
 
-        return (float) ($this->piecesBoughtByPacketType()->get($key)['pieces'] ?? 0)
-            - (float) ($this->piecesSoldByPacketType()->get($key) ?? 0);
+        $bought = $this->piecesBoughtByPacketType()->get($key);
+
+        return $bought === null
+            ? ['pieces' => 0.0, 'packets' => 0, 'pieces_by_color' => []]
+            : $this->remainingPacketStock($bought, $this->soldLinesByPacketType(exceptLineId: $exceptLineId)->get($key, collect()));
     }
 
     /**
@@ -517,13 +522,25 @@ class Item extends BaseModel
     }
 
     /**
-     * The packet types the seller can choose from: every lens power with every mix of colors its packets came in, with the whole
-     * packets left of it and their dozens, from the lowest power (none last), the oldest mix first. A type without a whole packet
-     * left is not listed, and an item without a packet size has none, because it is not sold.
-     *
-     * @return list<array{lens_power_id: ?int, colors: list<array{id: int, name: ?string, pieces: float}>, available_packets: int, available_quantity: float}>
+     * The price one piece of this item is sold at by retail: its own piece price, or its dozen's price ÷ 12 when it has none.
      */
-    public function packetTypesLeft(): array
+    public function retailPiecePrice(): float
+    {
+        return $this->piece_sale_price !== null
+            ? (float) $this->piece_sale_price
+            : (float) $this->sale_price / self::PIECES_IN_A_DOZEN;
+    }
+
+    /**
+     * The packet types the seller can choose from: every lens power with every mix of colors its packets came in, with the whole
+     * packets left of it, the loose pieces of an opened packet beside them, and their dozens, from the lowest power (none last),
+     * the oldest mix first. A wholesale sale takes whole packets only, so a type without a whole packet left is not listed;
+     * a retail sale takes any piece, so with $withLoosePieces a type with loose pieces only is listed too.
+     * An item without a packet size has none, because it is not sold.
+     *
+     * @return list<array{lens_power_id: ?int, colors: list<array{id: int, name: ?string, pieces: float}>, available_packets: int, loose_pieces: int, available_quantity: float, pieces_by_color: array<int, float>}>
+     */
+    public function packetTypesLeft(bool $withLoosePieces = false, ?int $exceptOrderId = null): array
     {
         $piecesPerPacket = (float) $this->pieces_per_packet;
 
@@ -531,7 +548,7 @@ class Item extends BaseModel
             return [];
         }
 
-        $sold = $this->piecesSoldByPacketType();
+        $sold = $this->soldLinesByPacketType(exceptOrderId: $exceptOrderId);
 
         if ($this->hasStockLoaded()) {
             $names = $this->confirmedBatches
@@ -548,23 +565,25 @@ class Item extends BaseModel
 
         return $this->piecesBoughtByPacketType()
             ->map(function (array $type, string $key) use ($sold, $piecesPerPacket, $names): array {
-                $pieces = $type['pieces'] - (float) ($sold->get($key) ?? 0);
+                $stock = $this->remainingPacketStock($type, $sold->get($key, collect()));
 
                 return [
                     ...$type,
-                    'available_packets' => (int) floor(($pieces + 0.0001) / $piecesPerPacket),
-                    'available_quantity' => round($pieces / self::PIECES_IN_A_DOZEN, 2),
+                    'available_packets' => $stock['packets'],
+                    'loose_pieces' => max(0, (int) round($stock['pieces'] - $stock['packets'] * $piecesPerPacket)),
+                    'available_quantity' => round($stock['pieces'] / self::PIECES_IN_A_DOZEN, 2),
+                    'pieces_by_color' => $stock['pieces_by_color'],
                     'colors' => collect($type['colors'])
                         ->map(fn (array $color): array => ['id' => $color['color_id'], 'name' => $names[$color['color_id']] ?? null, 'pieces' => $color['pieces']])
                         ->all(),
                 ];
             })
-            ->filter(fn (array $type): bool => $type['available_packets'] >= 1)
+            ->filter(fn (array $type): bool => $type['available_packets'] >= 1 || ($withLoosePieces && $type['loose_pieces'] >= 1))
             ->sortBy([
                 fn (array $first, array $second): int => ($powers[$first['lens_power_id']] ?? PHP_FLOAT_MAX) <=> ($powers[$second['lens_power_id']] ?? PHP_FLOAT_MAX),
                 fn (array $first, array $second): int => $first['first_batch_id'] <=> $second['first_batch_id'],
             ])
-            ->map(fn (array $type): array => Arr::only($type, ['lens_power_id', 'colors', 'available_packets', 'available_quantity']))
+            ->map(fn (array $type): array => Arr::only($type, ['lens_power_id', 'colors', 'available_packets', 'loose_pieces', 'available_quantity', 'pieces_by_color']))
             ->values()
             ->all();
     }
@@ -573,13 +592,13 @@ class Item extends BaseModel
      * The pieces that came in of each packet type, on the purchase invoices both sides confirmed, keyed by the type:
      * each with its lens power, the mix of colors in its packets, and the first batch it came in, to keep the oldest first.
      *
-     * @return Collection<string, array{lens_power_id: ?int, colors: list<array{color_id: int, pieces: float}>, pieces: float, first_batch_id: int}>
+     * @return Collection<string, array{lens_power_id: ?int, colors: list<array{color_id: int, pieces: float}>, pieces: float, pieces_by_color: array<int, float>, first_batch_id: int}>
      */
     protected function piecesBoughtByPacketType(): Collection
     {
         $batches = $this->hasStockLoaded()
             ? $this->confirmedBatches
-            : $this->batchesOfInvoicesWith(InvoiceStatus::Confirmed)->with('invoiceItem.colors')->orderBy('id')->get();
+            : $this->batchesOfInvoicesWith(InvoiceStatus::Confirmed)->with(['invoiceItem.colors', 'colors'])->orderBy('id')->get();
 
         return $batches
             ->groupBy(fn (Batch $batch): string => self::packetTypeKey($batch->lens_power_id === null ? null : (int) $batch->lens_power_id, $this->colorsOfBatch($batch)))
@@ -587,24 +606,67 @@ class Item extends BaseModel
                 'lens_power_id' => $batches->first()->lens_power_id === null ? null : (int) $batches->first()->lens_power_id,
                 'colors' => self::colorMix($this->colorsOfBatch($batches->first())),
                 'pieces' => (float) $batches->sum('quantity'),
+                'pieces_by_color' => $batches
+                    ->flatMap(fn (Batch $batch): Collection => $batch->colors)
+                    ->groupBy('color_id')
+                    ->map(fn (Collection $colors): float => (float) $colors->sum('pieces'))
+                    ->all(),
                 'first_batch_id' => (int) $batches->first()->id,
             ]);
     }
 
     /**
-     * The pieces sold of each packet type on the orders that are not deleted, keyed by the type.
-     *
-     * @return Collection<string, float>
+     * @return Collection<string, Collection<int, OrderItem>>
      */
-    protected function piecesSoldByPacketType(): Collection
+    protected function soldLinesByPacketType(?int $exceptOrderId = null, ?int $exceptLineId = null): Collection
     {
         $lines = $this->hasStockLoaded()
             ? $this->soldLines
-            : OrderItem::query()->where('item_id', $this->id)->whereHas('order')->get(['lens_power_id', 'colors', 'pieces']);
+            : $this->soldLines()->get(['id', 'order_id', 'lens_power_id', 'colors', 'sold_color_id', 'pieces']);
 
         return $lines
-            ->groupBy(fn (OrderItem $line): string => self::packetTypeKey($line->lens_power_id === null ? null : (int) $line->lens_power_id, $line->colors))
-            ->map(fn (Collection $lines): float => (float) $lines->sum('pieces'));
+            ->reject(fn (OrderItem $line): bool => $line->order_id === $exceptOrderId || $line->id === $exceptLineId)
+            ->groupBy(fn (OrderItem $line): string => self::packetTypeKey($line->lens_power_id, $line->colors));
+    }
+
+    /**
+     * A complete packet needs every color in its mix. Retail sales use the remaining pieces of an opened packet first.
+     *
+     * @param  array{pieces: float, colors: list<array{color_id: int, pieces: float}>, pieces_by_color: array<int, float>}  $bought
+     * @param  Collection<int, OrderItem>  $soldLines
+     * @return array{pieces: float, packets: int, pieces_by_color: array<int, float>}
+     */
+    protected function remainingPacketStock(array $bought, Collection $soldLines): array
+    {
+        $size = max((int) $this->pieces_per_packet, 1);
+        $pieces = $bought['pieces'] - (float) $soldLines->sum('pieces');
+        $packets = (int) floor(($pieces + 0.0001) / $size);
+
+        if ($bought['colors'] === []) {
+            return ['pieces' => $pieces, 'packets' => max(0, $packets), 'pieces_by_color' => []];
+        }
+
+        $soldByColor = [];
+
+        foreach ($soldLines as $line) {
+            foreach ($line->soldPiecesByColor() as $colorId => $sold) {
+                $soldByColor[$colorId] = ($soldByColor[$colorId] ?? 0.0) + $sold;
+            }
+        }
+
+        $piecesByColor = [];
+
+        foreach (collect($bought['colors'])->groupBy('color_id')->map->sum('pieces') as $colorId => $piecesPerPacket) {
+            if ($piecesPerPacket <= 0) {
+                continue;
+            }
+
+            $left = ($bought['pieces_by_color'][$colorId] ?? 0.0) - ($soldByColor[$colorId] ?? 0.0);
+            $piecesByColor[$colorId] = $left;
+            $packets = min($packets, (int) floor(($left + 0.0001) / $piecesPerPacket));
+        }
+
+        return ['pieces' => $pieces, 'packets' => max(0, $packets), 'pieces_by_color' => $piecesByColor];
     }
 
     /**
@@ -638,13 +700,8 @@ class Item extends BaseModel
             ->where('lens_power_id', $lensPowerId)
             ->whereNotNull('colors')
             ->whereHas('order')
-            ->get(['colors', 'pieces'])
-            ->sum(function (OrderItem $line) use ($colorId): float {
-                $mix = collect(self::colorMix($line->colors));
-                $packet = (float) $mix->sum('pieces');
-
-                return $packet > 0 ? (float) $line->pieces * (float) $mix->where('color_id', $colorId)->sum('pieces') / $packet : 0.0;
-            });
+            ->get(['colors', 'sold_color_id', 'pieces'])
+            ->sum(fn (OrderItem $line): float => $line->soldPiecesByColor()[$colorId] ?? 0.0);
 
         return $bought - $sold;
     }
@@ -695,19 +752,12 @@ class Item extends BaseModel
             ->where('item_id', $this->id)
             ->whereNotNull('colors')
             ->whereHas('order')
-            ->get(['lens_power_id', 'colors', 'pieces']);
+            ->get(['lens_power_id', 'colors', 'sold_color_id', 'pieces']);
 
         foreach ($lines as $line) {
-            $mix = collect(self::colorMix($line->colors));
-            $packet = (float) $mix->sum('pieces');
-
-            if ($packet <= 0) {
-                continue;
-            }
-
-            foreach ($mix->groupBy('color_id') as $colorId => $colors) {
+            foreach ($line->soldPiecesByColor() as $colorId => $pieces) {
                 $key = ($line->lens_power_id === null ? '' : (int) $line->lens_power_id).'|'.$colorId;
-                $sold[$key] = ($sold[$key] ?? 0.0) + (float) $line->pieces * (float) $colors->sum('pieces') / $packet;
+                $sold[$key] = ($sold[$key] ?? 0.0) + $pieces;
             }
         }
 
@@ -905,6 +955,7 @@ class Item extends BaseModel
         return [
             'is_active' => 'boolean',
             'sale_price' => 'float',
+            'piece_sale_price' => 'float',
             'pieces_per_packet' => 'integer',
             'cost_price' => 'float',
             'last_cost_price' => 'float',

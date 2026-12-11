@@ -6,6 +6,9 @@ return [
     'navigation_label' => 'الطلبات',
 
     'fields' => [
+        'sale_type' => 'نوع البيع',
+        'pieces' => 'القطع',
+        'piece_price' => 'سعر القطعة',
         'dinar_rate' => 'سعر الصرف',
         'cost_price' => 'سعر التكلفة',
         'total_cost' => 'الكلفة الكلية',
@@ -64,6 +67,22 @@ return [
     'packets_and_pieces' => ':packets باكيت · :pieces قطعة',
 
     'checkout' => [
+        'sold_color' => 'لون القطعة',
+        'choose_sold_color' => 'اختر لون القطعة',
+        'color_stock' => ':color · باقي :pieces قطعة',
+        'sale_type_hint' => 'الجملة بالباكيت الكامل وبسعر الدرزن. المفرد بالقطعة، ويبيع القطع المفتوحة.',
+        'sale_type_locked' => 'نوع البيع ما يتغير بعد الحفظ.',
+        'sale_type_clears_cart' => 'تغيير نوع البيع يفرّغ السلة.',
+        'per_piece' => 'للقطعة',
+        'divided_price' => 'سعر تقسيم فقط',
+        'pieces_label' => 'عدد القطع',
+        'pieces' => ':value قطعة',
+        'packets_and_loose' => ':packets باكيت + :pieces قطعة',
+        'available_pieces' => 'المتوفر :packets باكيت + :loose قطعة (:pieces قطعة)',
+        'in_cart_pieces' => ':pieces قطعة بالسلة',
+        'breakdown_pieces' => ':pieces قطعة × :price',
+        'not_enough_pieces' => 'الكمية غير متوفرة · باقي :pieces قطعة',
+        'cart_empty_hint_retail' => 'اختر مادة وأضف قطع لبدء البيع',
         'dinar_rate_unit' => 'ألف د.ع',
         'per_dollar' => 'الدولار = :value د.ع',
         'in_dollars' => 'بالدولار :amount',
@@ -110,6 +129,7 @@ return [
         'weeks_to_finish' => 'يكمل المبلغ خلال :weeks أسبوع، تقريباً بتاريخ :date',
         'last_payment' => '، وآخر دفعة :amount',
         'confirm' => 'تأكيد البيع',
+        'refresh_total' => 'إعادة حساب المجموع',
         'not_enough' => 'الكمية غير متوفرة · باقي :packets باكيت (:dozens درزن)',
     ],
 

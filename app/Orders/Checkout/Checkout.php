@@ -3,6 +3,8 @@
 namespace App\Orders\Checkout;
 
 use App\Enums\OrderPaymentType;
+use App\Enums\OrderSaleType;
+use App\Enums\Package;
 use App\Models\Customer;
 use App\Models\Item;
 use App\Models\Order;
@@ -18,7 +20,9 @@ class Checkout
     /**
      * The sale: checks the customer, the payment type, the items' prices, the down payment, and the weekly payment,
      * then saves the order, its items, and its down payment together, so either all of them are saved or none is.
-     * Each item's price is its sale price from the database. The order's discount is spread over its lines once they are saved.
+     * A wholesale sale uses the item's catalog price per dozen. A retail sale uses its catalog price per piece,
+     * or its price per dozen divided by twelve. Both must cover the item's cost.
+     * The order's discount is spread over its lines once they are saved.
      * The sale keeps the dollar rate in dinars it was given, or the rate of the last sale, and it must be one the market writes.
      *
      * @throws ValidationException
@@ -32,12 +36,20 @@ class Checkout
         $dinarRate = $data->dinarRate ?? Order::latestDinarRate();
         Order::ensureDinarRateIsInTheMarket($dinarRate);
 
-        $items = $this->soldItems($data);
-        $this->ensureItemsCanBeSold($items);
-        $this->ensureDownPaymentFits($data, $items);
-        $this->ensureWeeklyPaymentFits($data, $items);
+        self::ensureLinesFitTheSaleType($data->saleType, $data->lines);
 
-        return DB::transaction(function () use ($user, $data, $items, $dinarRate): Order {
+        return DB::transaction(function () use ($user, $data, $dinarRate): Order {
+            $items = $this->soldItems($data);
+
+            if ($data->saleType === OrderSaleType::Retail) {
+                self::ensurePiecePricesFit($data->lines, $items);
+            } else {
+                $this->ensureItemsCanBeSold($items);
+            }
+
+            $this->ensureDownPaymentFits($data, $items, $dinarRate);
+            $this->ensureWeeklyPaymentFits($data, $items, $dinarRate);
+
             $order = $this->createOrder($user, $data, $dinarRate);
 
             foreach ($data->lines as $line) {
@@ -61,7 +73,7 @@ class Checkout
      *
      * @throws ValidationException
      */
-    private function ensureDownPaymentFits(CheckoutData $data, Collection $items): void
+    private function ensureDownPaymentFits(CheckoutData $data, Collection $items, float $dinarRate): void
     {
         if ($data->downPayment === null) {
             return;
@@ -79,7 +91,7 @@ class Checkout
             ]);
         }
 
-        if ($data->downPayment > $this->orderAmount($data, $items) + 0.0001) {
+        if ($data->downPayment > $this->orderAmount($data, $items, $dinarRate) + 0.0001) {
             throw ValidationException::withMessages([
                 'down_payment' => __('orders.validation.down_payment_exceeds_order_amount'),
             ]);
@@ -94,7 +106,7 @@ class Checkout
      *
      * @throws ValidationException
      */
-    private function ensureWeeklyPaymentFits(CheckoutData $data, Collection $items): void
+    private function ensureWeeklyPaymentFits(CheckoutData $data, Collection $items, float $dinarRate): void
     {
         if ($data->weeklyPayment === null) {
             return;
@@ -112,7 +124,7 @@ class Checkout
             ]);
         }
 
-        if ($data->weeklyPayment > $this->orderAmount($data, $items) - ($data->downPayment ?? 0) + 0.0001) {
+        if ($data->weeklyPayment > $this->orderAmount($data, $items, $dinarRate) - ($data->downPayment ?? 0) + 0.0001) {
             throw ValidationException::withMessages([
                 'weekly_payment' => __('orders.validation.weekly_payment_exceeds_remaining'),
             ]);
@@ -125,9 +137,8 @@ class Checkout
      *
      * @param  Collection<int, Item>  $items
      */
-    private function orderAmount(CheckoutData $data, Collection $items): float
+    private function orderAmount(CheckoutData $data, Collection $items, float $dinarRate): float
     {
-        $dinarRate = $data->dinarRate ?? Order::latestDinarRate();
         $dinarsPerDollar = $dinarRate * 10;
 
         $lines = array_sum(array_map(
@@ -135,7 +146,10 @@ class Checkout
                 $item = $items->findOrFail($line->itemId);
                 $pieces = (int) round($line->dozensFor($item) * Item::PIECES_IN_A_DOZEN);
 
-                return round(Order::lineInDinars((float) $item->sale_price, $pieces, $dinarRate) / $dinarsPerDollar, 2);
+                $price = $line->dozenPriceFor($item);
+                $unitPrice = $line->pieces === null ? null : Order::priceInDinars($price, $dinarRate, Item::PIECES_IN_A_DOZEN);
+
+                return round(Order::lineInDinars($price, $pieces, $dinarRate, $unitPrice) / $dinarsPerDollar, 2);
             },
             $data->lines,
         ));
@@ -197,7 +211,62 @@ class Checkout
     {
         $itemIds = array_values(array_unique(array_map(fn (CheckoutLine $line): int => $line->itemId, $data->lines)));
 
-        return Item::query()->findOrFail($itemIds);
+        return Item::query()->orderBy('id')->lockForUpdate()->findOrFail($itemIds);
+    }
+
+    /**
+     * A retail sale sells pieces, so each of its lines has pieces, and a wholesale sale sells whole packets, so none of its lines has.
+     * The edit of an order checks its lines against the order's own type the same way.
+     *
+     * @param  list<CheckoutLine>  $lines
+     *
+     * @throws ValidationException
+     */
+    public static function ensureLinesFitTheSaleType(OrderSaleType $saleType, array $lines): void
+    {
+        foreach ($lines as $index => $line) {
+            if ($saleType === OrderSaleType::Retail && ($line->packets !== null || ($line->pieces ?? 0) <= 0)) {
+                $field = $line->packets !== null ? 'packets' : 'pieces';
+                throw ValidationException::withMessages([
+                    "lines.{$index}.{$field}" => __('orders.validation.retail_line_unit', ['position' => $index + 1]),
+                ]);
+            }
+
+            if ($saleType === OrderSaleType::Wholesale && $line->pieces !== null) {
+                throw ValidationException::withMessages([
+                    "lines.{$index}.pieces" => __('orders.validation.wholesale_line_unit', ['position' => $index + 1]),
+                ]);
+            }
+        }
+    }
+
+    /**
+     * Every retail line is sold at a piece price more than zero and not below what one piece of its item cost.
+     * One line that breaks this rejects the whole order. The edit of a retail order checks its new lines the same way.
+     *
+     * @param  list<CheckoutLine>  $lines
+     * @param  Collection<int, Item>  $items
+     *
+     * @throws ValidationException
+     */
+    public static function ensurePiecePricesFit(array $lines, Collection $items): void
+    {
+        foreach ($lines as $line) {
+            $item = $items->findOrFail($line->itemId);
+            $dozenPrice = $line->dozenPriceFor($item);
+
+            if ($dozenPrice <= 0) {
+                throw ValidationException::withMessages([
+                    'items' => __('orders.validation.piece_price_must_be_positive', ['item' => $item->name]),
+                ]);
+            }
+
+            if ($dozenPrice < (float) $item->cost_price - 0.0001) {
+                throw ValidationException::withMessages([
+                    'items' => __('orders.validation.piece_price_below_cost', ['item' => $item->name]),
+                ]);
+            }
+        }
     }
 
     /**
@@ -237,17 +306,32 @@ class Checkout
             'down_payment' => $data->downPayment,
             'weekly_payment' => $data->weeklyPayment,
             'dinar_rate' => $dinarRate,
+            'sale_type' => $data->saleType,
         ]);
     }
 
     /**
      * Sells the line's packets of the item: their pieces are the packets × the item's pieces per packet, at the item's price of a dozen.
-     * A line without packets is sold by its dozens. An item without a packet size is not sold by the packet.
+     * A retail line is sold by its pieces, at its piece price × 12. A line without either is sold by its dozens.
+     * An item without a packet size is not sold by the packet.
      *
      * @throws ValidationException
      */
     private function addLine(Order $order, Item $item, CheckoutLine $line): OrderItem
     {
+        if ($line->pieces !== null) {
+            return OrderItem::create([
+                'order_id' => $order->id,
+                'item_id' => $item->id,
+                'lens_power_id' => $line->lensPowerId,
+                'colors' => $line->colors,
+                'sold_color_id' => $line->soldColorId,
+                'pieces' => $line->pieces,
+                'package' => Package::Piece,
+                'price' => $line->dozenPriceFor($item),
+            ]);
+        }
+
         if ($line->packets !== null && $item->pieces_per_packet === null) {
             throw ValidationException::withMessages([
                 'packets' => __('orders.validation.item_has_no_packet', ['item' => $item->name]),

@@ -88,7 +88,7 @@ export function ItemPage() {
     const packetsAndDozens = (packets: number, pieces: number) =>
         pieces <= 0 ? empty : t('filament/resources/item.by_power.packets_and_dozens', { packets: number(packets), dozens: number(pieces / PIECES_IN_A_DOZEN) });
     const pieces = (value: number) => t('filament/resources/item.by_color.pieces', { pieces: number(value) });
-    const piecePrice = (dozenPrice: number | undefined) => <span className="mt-0.5 block text-xs text-muted">{t('filament/resources/item.hints.piece_price', { value: number(Math.round((dozenPrice ?? 0) / PIECES_IN_A_DOZEN), 0) })}</span>;
+    const piecePrice = (price: number) => <span className="mt-0.5 block text-xs text-muted">{t('filament/resources/item.hints.piece_price', { value: number(price) })}</span>;
 
     const changeTab = (value: string) => {
         setTab(value);
@@ -165,7 +165,7 @@ export function ItemPage() {
                                             value: (
                                                 <span className="tabular-nums">
                                                     {number(item.sale_price)}
-                                                    {piecePrice(item.sale_price)}
+                                                    {piecePrice(item.retail_piece_price)}
                                                 </span>
                                             ),
                                         },
@@ -175,7 +175,7 @@ export function ItemPage() {
                                             value: (
                                                 <span className="tabular-nums">
                                                     {number(item.cost_price)}
-                                                    {piecePrice(item.cost_price)}
+                                                    {piecePrice(Math.round((item.cost_price ?? 0) / PIECES_IN_A_DOZEN))}
                                                     <span className="mt-1 block text-xs leading-5 text-faint">{t('filament/resources/item.hints.cost_price')}</span>
                                                 </span>
                                             ),

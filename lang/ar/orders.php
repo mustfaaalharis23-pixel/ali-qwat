@@ -6,17 +6,33 @@ return [
         'postpaid' => 'آجل',
     ],
 
+    'sale_types' => [
+        'wholesale' => 'جملة',
+        'retail' => 'مفرد',
+    ],
+
     'packages' => [
         'packet' => 'باكيت',
+        'piece' => 'قطعة',
     ],
 
     'package_counts' => [
         'packet' => ':count باكيت',
+        'piece' => ':count قطعة',
     ],
 
     'dozens' => ':count درزن',
 
     'validation' => [
+        'quote_changed' => 'تغيّر حساب الأوردر بعد المعاينة. راجع الأسعار والمجموع المحدّث وأكّد الحفظ مرة ثانية.',
+        'retail_line_unit' => 'البند رقم :position بأوردر المفرد لازم تكون كميته بالقطع فقط وبعدد صحيح أكبر من صفر.',
+        'wholesale_line_unit' => 'البند رقم :position بأوردر الجملة لازم تكون كميته بالباكيتات فقط وبعدد صحيح أكبر من صفر.',
+        'choose_retail_color' => 'اختر لون القطعة المباعة.',
+        'retail_color_not_in_packet' => 'لون القطعة لازم يكون من ألوان الباكيت المختار.',
+        'price_from_item' => 'سعر البند رقم :position يتغيّر من صفحة المادة فقط.',
+        'piece_price_must_be_positive' => 'راجع سعر بيع :item بصفحة المادة. سعر القطعة لازم يكون أكبر من صفر.',
+        'piece_price_below_cost' => 'سعر بيع قطعة :item أقل من كلفتها. راجع السعر بصفحة المادة.',
+        'quantity_more_than_left_of_packet_type_in_pieces' => 'الباقي من :item بهاي الدرجة والألوان ما يكفي: بس :available قطعة.',
         'dinar_rate_out_of_the_market' => 'سعر الصرف يكون كم ألف دينار بالـ 100 دولار، بين :min و:max. مثلاً 170 يعني 1 $ = 1,700 دينار.',
         'quantity_not_whole_packets' => 'البيع بالباكيت الكامل بس: كل باكيت :size قطعة.',
         'quantity_must_be_whole_pieces' => 'الكمية لازم تكون قطع كاملة، ما بيها نص قطعة.',

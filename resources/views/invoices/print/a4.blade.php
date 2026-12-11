@@ -23,7 +23,13 @@
     // One row per item sold at one price with one color mix, so an item sold at many powers is not repeated:
     // its powers go in a small table inside the row, lowest first (no power before them), with the packets and dozens of each.
     $rows = $order->items
-        ->groupBy(fn ($line): string => $line->item_id.'|'.(float) $line->price.'|'.json_encode(\App\Models\Item::colorMix($line->colors)))
+        ->groupBy(fn ($line): string => implode('|', [
+            $line->item_id,
+            (float) $line->price,
+            $isRetail ? $piecePrice($line) : null,
+            $line->sold_color_id,
+            json_encode(\App\Models\Item::colorMix($line->colors)),
+        ]))
         ->values()
         ->map(fn ($lines): array => [
             'line' => $lines->first(),
@@ -822,12 +828,12 @@
                 @if ($hasAnyPowers)
                     <th class="powers-heading">
                         {{ __('invoices.print.powers_heading') }}
-                        <span class="note">{{ __('invoices.print.powers_heading_note') }}</span>
+                        <span class="note">{{ $isRetail ? __('invoices.print.powers_heading_note_retail') : __('invoices.print.powers_heading_note') }}</span>
                     </th>
                 @else
                     <th class="money">{{ __('invoices.print.quantity') }}</th>
                 @endif
-                <th class="money">{{ __('invoices.print.unit_price') }}</th>
+                <th class="money">{{ $isRetail ? __('invoices.print.unit_price_piece') : __('invoices.print.unit_price') }}</th>
                 <th class="money">{{ __('invoices.print.total') }}</th>
             </tr>
         </thead>
@@ -851,7 +857,10 @@
                         @if ($line->colors)
                             <span class="power">
                                 @foreach ($line->colorsWithNames() as $color)
-                                    <bdi>{{ $color['name'] }}</bdi> {{ __('invoices.print.color_pieces', ['pieces' => \Illuminate\Support\Number::format($color['pieces'], maxPrecision: 2)]) }}{{ $loop->last ? '' : __('filament/resources/invoice_item.group.separator') }}
+                                    <bdi>{{ $color['name'] }}</bdi>
+                                    @if ($line->sold_color_id === null)
+                                        {{ __('invoices.print.color_pieces', ['pieces' => \Illuminate\Support\Number::format($color['pieces'], maxPrecision: 2)]) }}{{ $loop->last ? '' : __('filament/resources/invoice_item.group.separator') }}
+                                    @endif
                                 @endforeach
                             </span>
                         @endif
@@ -862,7 +871,7 @@
                                 <thead>
                                     <tr>
                                         <th>{{ __('invoices.print.power_column') }}</th>
-                                        <th>{{ __('invoices.print.packets_column') }}</th>
+                                        <th>{{ $isRetail ? __('invoices.print.pieces_column') : __('invoices.print.packets_column') }}</th>
                                         <th>{{ __('invoices.print.dozens_column') }}</th>
                                     </tr>
                                 </thead>
@@ -876,12 +885,14 @@
                                     @endforeach
                                 </tbody>
                             </table>
+                        @elseif ($isRetail)
+                            <bdi>{{ $line->package->describe($row['pieces'], $line->package_size) }}</bdi>
                         @else
                             <bdi>{{ trans('orders.dozens', ['count' => $count($row['dozens'])]) }}</bdi>
                             <span class="sets"><bdi>{{ $line->package->describe($row['pieces'], $line->package_size) }}</bdi></span>
                         @endif
                     </td>
-                    <td class="money">{{ $money($dozenPrice($line)) }}</td>
+                    <td class="money">{{ $money($isRetail ? $piecePrice($line) : $dozenPrice($line)) }}</td>
                     <td class="money amount">{{ $money($row['total']) }}</td>
                 </tr>
             @endforeach

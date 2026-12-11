@@ -6,6 +6,9 @@ return [
     'navigation_label' => 'Orders',
 
     'fields' => [
+        'sale_type' => 'Sale type',
+        'pieces' => 'Pieces',
+        'piece_price' => 'Piece price',
         'dinar_rate' => 'Exchange rate',
         'cost_price' => 'Cost price',
         'total_cost' => 'Total cost',
@@ -64,6 +67,22 @@ return [
     'packets_and_pieces' => ':packets packets · :pieces pieces',
 
     'checkout' => [
+        'sold_color' => 'Piece color',
+        'choose_sold_color' => 'Choose a piece color',
+        'color_stock' => ':color · :pieces pieces left',
+        'sale_type_hint' => 'Wholesale sells whole packets at the dozen\'s price. Retail sells pieces, the loose pieces of an opened packet too.',
+        'sale_type_locked' => 'The sale type does not change once the order is saved.',
+        'sale_type_clears_cart' => 'Changing the sale type empties the cart.',
+        'per_piece' => 'a piece',
+        'divided_price' => 'A division only',
+        'pieces_label' => 'Pieces',
+        'pieces' => ':value pieces',
+        'packets_and_loose' => ':packets packets + :pieces pieces',
+        'available_pieces' => 'Available :packets packets + :loose pieces (:pieces pieces)',
+        'in_cart_pieces' => ':pieces pieces in the cart',
+        'breakdown_pieces' => ':pieces pieces × :price',
+        'not_enough_pieces' => 'Not enough in stock · :pieces pieces left',
+        'cart_empty_hint_retail' => 'Choose an item and add pieces to start the sale',
         'dinar_rate_unit' => 'thousand IQD',
         'per_dollar' => '1 $ = :value IQD',
         'in_dollars' => 'In dollars :amount',
@@ -110,6 +129,7 @@ return [
         'weeks_to_finish' => 'Paid off in :weeks weeks, around :date',
         'last_payment' => ', the last payment :amount',
         'confirm' => 'Confirm sale',
+        'refresh_total' => 'Recalculate total',
         'not_enough' => 'Not enough in stock · :packets packets (:dozens dozens) left',
     ],
 

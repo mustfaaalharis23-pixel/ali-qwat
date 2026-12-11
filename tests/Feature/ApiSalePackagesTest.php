@@ -124,6 +124,54 @@ class ApiSalePackagesTest extends TestCase
     }
 
     /**
+     * EN: A piece quantity alongside packets on the second line rejects both lines and keeps all stock.
+     * AR: إذا البند الثاني بيه قطع ويا الباكيتات ينرفض البندين ويبقى المخزون كامل.
+     */
+    public function test_piece_quantity_on_the_second_line_rejects_the_whole_sale(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['is_super' => true]));
+        $sale = $this->sale(['packets' => 1]);
+        $line = $sale['lines'][0];
+        $sale['lines'][] = [...$line, 'pieces' => 1];
+
+        $this->postJson('/api/v1/orders', $sale)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrorFor('lines.1.pieces');
+
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('order_items', 0);
+        $this->assertDatabaseHas('items', ['id' => $line['item_id'], 'available_quantity' => 1000]);
+    }
+
+    public function test_a_line_price_on_the_orders_api_returns_422(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['is_super' => true]));
+        $sale = $this->sale(['packets' => 1]);
+        $sale['lines'][0]['piece_price'] = 3;
+
+        $this->postJson('/api/v1/orders', $sale)->assertUnprocessable()
+            ->assertInvalid(['lines.0.piece_price' => __('orders.validation.price_from_item', ['position' => 1])]);
+
+        $this->assertDatabaseCount('order_items', 0);
+        $this->assertDatabaseCount('orders', 0);
+    }
+
+    /**
+     * EN: The wholesale application rejects a retail sale type even if every line has packets.
+     * AR: تطبيق الجملة يرفض نوع بيع المفرد حتى إذا كانت كل البنود بالباكيت.
+     */
+    public function test_wholesale_endpoint_rejects_an_explicit_retail_sale_type(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['is_super' => true]));
+
+        $this->postJson('/api/v1/orders', [...$this->sale(['packets' => 1]), 'sale_type' => 'retail'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrorFor('sale_type');
+
+        $this->assertDatabaseCount('orders', 0);
+    }
+
+    /**
      * EN: An item without a packet size cannot be sold, because a sale is whole packets: 422 on the line's packets, and no order is saved.
      * AR: المادة اللي ما إلها حجم باكيت ما تنباع، لأن البيع باكيتات كاملة: 422 على باكيتات البند، وما ينحفظ أوردر.
      */

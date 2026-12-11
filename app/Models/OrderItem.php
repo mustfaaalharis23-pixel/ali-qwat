@@ -16,6 +16,7 @@ use Illuminate\Validation\ValidationException;
 /**
  * One sold line. Its pieces are what leaves the stock, and its quantity is those pieces in dozens, because the price is per dozen:
  * 7 packets of 20 pieces are 140 pieces, 11.67 dozens, and the line costs 11.67 × the price of a dozen.
+ * A line of a retail sale is sold by the piece: any number of pieces, and its price of a dozen is its piece price × 12.
  * A line of an item with lens powers is sold at one, and a line of packets with colors carries the colors of one packet:
  * the seller chooses the packets' power and colors, and the packets leave with their colors.
  */
@@ -25,6 +26,7 @@ use Illuminate\Validation\ValidationException;
     'item_id',
     'lens_power_id',
     'colors',
+    'sold_color_id',
     'quantity',
     'pieces',
     'package',
@@ -60,6 +62,7 @@ class OrderItem extends BaseModel
         static::saving(function (OrderItem $item): void {
             $item->applyPiecesAndDozens();
             $item->colors = Item::colorMix($item->colors) ?: null;
+            $item->ensureSoldColorFits();
             $item->ensureQuantityAndPriceArePositive();
             $item->ensurePiecesAreWholePackets();
             $item->ensureTheItemHasEnoughStock();
@@ -121,7 +124,7 @@ class OrderItem extends BaseModel
      */
     public function colorsWithNames(): array
     {
-        $mix = Item::colorMix($this->colors);
+        $mix = $this->displayColors();
         $names = Color::withTrashed()->whereIn('id', array_column($mix, 'color_id'))->pluck('name', 'id');
 
         return array_map(fn (array $color): array => [
@@ -129,6 +132,33 @@ class OrderItem extends BaseModel
             'name' => $names[$color['color_id']] ?? null,
             'pieces' => $color['pieces'],
         ], $mix);
+    }
+
+    /**
+     * @return list<array{color_id: int, pieces: float}>
+     */
+    public function displayColors(): array
+    {
+        return $this->sold_color_id === null
+            ? Item::colorMix($this->colors)
+            : [['color_id' => $this->sold_color_id, 'pieces' => (float) $this->pieces]];
+    }
+
+    /**
+     * Color counts for stock. Older sales without a recorded color retain the proportions of their packet mix.
+     *
+     * @return array<int, float>
+     */
+    public function soldPiecesByColor(): array
+    {
+        if ($this->sold_color_id !== null) {
+            return [$this->sold_color_id => (float) $this->pieces];
+        }
+
+        $colors = collect(Item::colorMix($this->colors))->groupBy('color_id')->map->sum('pieces');
+        $total = (float) $colors->sum();
+
+        return $total <= 0 ? [] : $colors->map(fn (float $pieces): float => (float) $this->pieces * $pieces / $total)->all();
     }
 
     /**
@@ -190,21 +220,35 @@ class OrderItem extends BaseModel
     }
 
     /**
-     * A line of an order sold in dinars is priced in dinars: its dozen price rounded up to 250 dinars × its dozens, rounded up again
-     * (see Order::lineInDinars()). Its dollars then come from its dinars at the order's rate, so the rounding is part of what it sold for.
-     * A line of an order without a rate stays in dollars only.
+     * The IQD unit price shown on the invoice. Older retail sales printed a share of their rounded dozen price.
+     */
+    public function retailUnitPriceInDinars(float $dinarRate): float
+    {
+        return $this->piece_price_dinars ?? round(Order::priceInDinars($this->price, $dinarRate) / Item::PIECES_IN_A_DOZEN);
+    }
+
+    /**
+     * Store the rounded unit price when selling or repricing pieces. A change to other order details
+     * preserves the amounts on a historical invoice that predates per-piece pricing.
      */
     protected function applyDinars(): void
     {
         $dinarRate = Order::withTrashed()->whereKey($this->order_id)->value('dinar_rate');
 
         if ($dinarRate === null) {
+            $this->piece_price_dinars = null;
             $this->total_dinars = null;
 
             return;
         }
 
-        $this->total_dinars = Order::lineInDinars((float) $this->price, (int) $this->pieces, (float) $dinarRate);
+        if ($this->package !== Package::Piece) {
+            $this->piece_price_dinars = null;
+        } elseif (! $this->exists || $this->isDirty(['price', 'pieces', 'item_id', 'package'])) {
+            $this->piece_price_dinars = Order::priceInDinars($this->price, (float) $dinarRate, Item::PIECES_IN_A_DOZEN);
+        }
+
+        $this->total_dinars = Order::lineInDinars($this->price, $this->pieces, (float) $dinarRate, $this->piece_price_dinars);
         $this->total_price = round($this->total_dinars / ((float) $dinarRate * 10), 2);
     }
 
@@ -242,11 +286,16 @@ class OrderItem extends BaseModel
 
     /**
      * A line of an item with a packet size is whole packets of it: 40 pieces of a packet of 20, never 30.
+     * A line sold by the piece (a retail sale) takes any number of pieces.
      *
      * @throws ValidationException
      */
     protected function ensurePiecesAreWholePackets(): void
     {
+        if ($this->package === Package::Piece) {
+            return;
+        }
+
         $size = (int) (Item::query()->find($this->item_id)?->pieces_per_packet ?? 1);
 
         if ((int) $this->pieces % max($size, 1) === 0) {
@@ -256,6 +305,30 @@ class OrderItem extends BaseModel
         throw ValidationException::withMessages([
             'quantity' => __('orders.validation.quantity_not_whole_packets', ['size' => $size]),
         ]);
+    }
+
+    protected function ensureSoldColorFits(): void
+    {
+        if ($this->package !== Package::Piece) {
+            $this->sold_color_id = null;
+
+            return;
+        }
+
+        $colorIds = array_unique(array_column($this->colors ?? [], 'color_id'));
+
+        if ($this->sold_color_id === null && count($colorIds) === 1 && ! $this->exists) {
+            $this->sold_color_id = reset($colorIds);
+        }
+
+        if ($this->sold_color_id !== null && ! in_array($this->sold_color_id, $colorIds, true)) {
+            throw ValidationException::withMessages(['sold_color_id' => __('orders.validation.retail_color_not_in_packet')]);
+        }
+
+        if ($this->sold_color_id === null && count($colorIds) > 1
+            && (! $this->exists || $this->isDirty(['item_id', 'lens_power_id', 'colors', 'pieces', 'package', 'sold_color_id']))) {
+            throw ValidationException::withMessages(['sold_color_id' => __('orders.validation.choose_retail_color')]);
+        }
     }
 
     /**
@@ -343,26 +416,43 @@ class OrderItem extends BaseModel
             return;
         }
 
-        $left = $item->availablePiecesOfPacketType($lensPowerId, $this->colors);
+        $stock = $item->availableStockOfPacketType($lensPowerId, $this->colors, $this->getKey());
+        $left = $stock['pieces'];
 
-        if ($this->exists && ! $this->isDirty(['item_id', 'lens_power_id', 'colors'])) {
-            $left += (float) $this->getOriginal('pieces');
-        }
-
-        if ((float) $this->pieces <= $left + 0.0001) {
-            return;
-        }
-
-        if ($this->colors === null) {
+        if ($this->colors === null && $this->pieces > $left + 0.0001) {
             throw ValidationException::withMessages([
                 'colors' => __('orders.validation.choose_the_colors', ['item' => $item->name]),
             ]);
         }
 
+        if ($this->package === Package::Piece) {
+            if ($this->sold_color_id !== null) {
+                $left = min($left, $stock['pieces_by_color'][$this->sold_color_id] ?? 0);
+            }
+
+            if ($this->pieces <= $left + 0.0001) {
+                return;
+            }
+
+            throw ValidationException::withMessages([
+                'quantity' => __('orders.validation.quantity_more_than_left_of_packet_type_in_pieces', [
+                    'item' => $item->name,
+                    'available' => (int) floor($left + 0.0001),
+                ]),
+            ]);
+        }
+
+        $size = $item->pieces_per_packet;
+        $availablePieces = $size === null ? $left : $stock['packets'] * $size;
+
+        if ($this->pieces <= $availablePieces + 0.0001) {
+            return;
+        }
+
         throw ValidationException::withMessages([
             'quantity' => __('orders.validation.quantity_more_than_left_of_packet_type', [
                 'item' => $item->name,
-                'available' => (int) floor(($left + 0.0001) / max((int) ($item->pieces_per_packet ?? 1), 1)),
+                'available' => $size === null ? (int) floor($left + 0.0001) : $stock['packets'],
             ]),
         ]);
     }
@@ -416,11 +506,13 @@ class OrderItem extends BaseModel
             'quantity' => 'float',
             'pieces' => 'integer',
             'colors' => 'array',
+            'sold_color_id' => 'integer',
             'package' => Package::class,
             'package_size' => 'integer',
             'price' => 'float',
             'total_price' => 'float',
             'total_dinars' => 'float',
+            'piece_price_dinars' => 'float',
             'discount' => 'float',
             'cost_price' => 'float',
             'total_cost' => 'float',

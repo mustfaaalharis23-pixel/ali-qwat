@@ -27,6 +27,7 @@ class OrderResource extends JsonResource
             'customer' => $this->customer === null ? null : ['id' => $this->customer->id, 'name' => $this->customer->name],
             'date' => $this->date?->toDateString(),
             'payment_type' => SalesPayload::enum($this->payment_type),
+            'sale_type' => SalesPayload::enum($this->sale_type),
             'items_count' => $this->whenCounted('items'),
             'amount' => (float) $this->amount,
             'total_amount' => $totalAmount,

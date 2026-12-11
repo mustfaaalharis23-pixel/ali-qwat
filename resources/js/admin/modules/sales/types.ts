@@ -12,6 +12,7 @@ export interface OrderRow {
     customer: { id: number; name: string } | null;
     date: string | null;
     payment_type: EnumBadge | null;
+    sale_type?: EnumBadge | null;
     items_count?: number;
     amount: number;
     total_amount: number;
@@ -42,6 +43,8 @@ export interface OrderLine {
     quantity: number;
     packets: number;
     pieces: number;
+    /** Whether the line was sold by the piece, on a retail order. */
+    is_by_piece: boolean;
     price: number;
     total_price: number;
     cost_price: number | null;
@@ -67,12 +70,17 @@ export interface OrderDetails extends OrderRow {
     can: Abilities & { pay: boolean; see_cost: boolean };
 }
 
+/** A cart line counts whole packets on a wholesale sale and individual pieces on a retail sale. */
 export interface CartLineInput {
     item_id: number;
     lens_power_id: number | null;
     colors: { color_id: number; pieces: number }[];
-    packets: number;
+    packets?: number;
+    pieces?: number;
+    sold_color_id?: number | null;
 }
+
+export type SaleType = 'wholesale' | 'retail';
 
 export interface ItemCard {
     id: number;
@@ -80,6 +88,10 @@ export interface ItemCard {
     image: string | null;
     price: string;
     priceDinars: string;
+    /** The price one piece sells at by retail, in dollars, and whether it is only the dozen's price ÷ 12. */
+    piecePrice: string;
+    piecePriceDinars: string;
+    isDividedPiecePrice: boolean;
     piecesPerPacket: number;
     isOutOfStock: boolean;
     /** The dozens on the way on purchases not received yet, or null when none are. */
@@ -88,13 +100,17 @@ export interface ItemCard {
     incoming: { stage: EnumBadge; dozens: string }[];
     powers: { id: number | null; value: string; dozens: string; isSelected: boolean }[];
     showsTypes: boolean;
-    types: { key: string; colors: { name: string; pieces: string }[]; packets: number; dozens: string; isSelected: boolean }[];
+    types: { key: string; colors: { name: string; pieces: string }[]; packets: number; loosePieces: number; dozens: string; isSelected: boolean }[];
     dozensLeft: string;
     packetsLeft: number;
+    /** The loose pieces of an opened packet of the type the card is on, and every piece left of it. */
+    loosePieces: number;
+    piecesLeft: number;
+    retailColors: { id: number; name: string; piecesLeft: number }[];
     lineKey: string | null;
     inCart: number;
     inCartBreakdown: string | null;
-    line: Omit<CartLineInput, 'packets'> | null;
+    line: Pick<CartLineInput, 'item_id' | 'lens_power_id' | 'colors'> | null;
     powerKey: string;
 }
 
@@ -105,6 +121,10 @@ export interface CartSummaryLine {
     power: string | number | null;
     colors: { name: string; pieces: string }[];
     packets: number;
+    pieces: number;
+    /** The dollar price per piece from the catalog or the saved order line. */
+    piecePrice: number;
+    piecePriceDinars: string | null;
     breakdown: string;
     total: number;
     totalText: string;
@@ -113,11 +133,14 @@ export interface CartSummaryLine {
     item_id: number;
     lens_power_id: number | null;
     colorIds: { color_id: number; pieces: number }[];
+    soldColorId: number | null;
     packetsLeft: number;
+    piecesLeft: number;
     dozensLeft: string;
 }
 
 export interface CartSummary {
+    quoteToken: string;
     lines: CartSummaryLine[];
     subtotal: number;
     subtotalText: string;

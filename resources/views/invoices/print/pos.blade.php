@@ -532,7 +532,7 @@
             <span class="head-index">#</span>
             <span class="head-item">{{ __('invoices.print.item') }}</span>
             <span class="head-total money">{{ __('invoices.print.total') }}</span>
-            <span class="head-hint">{{ __('invoices.print.quantity') }} × {{ __('invoices.print.unit_price') }}</span>
+            <span class="head-hint">{{ __('invoices.print.quantity') }} × {{ $isRetail ? __('invoices.print.unit_price_piece') : __('invoices.print.unit_price') }}</span>
         </div>
 
         @foreach ($order->items as $line)
@@ -549,9 +549,14 @@
                         @endforeach
                     </span>
                 @endif
-                <span class="item-math"><bdi>{{ trans('orders.dozens', ['count' => \Illuminate\Support\Number::format((float) $line->quantity, maxPrecision: 2)]) }}</bdi> × {{ $money($dozenPrice($line)) }}</span>
-                <span class="item-total money">{{ $money((float) $line->total_dinars) }}</span>
-                <span class="item-sets"><bdi>{{ $line->package->describe((float) $line->pieces, $line->package_size) }}</bdi></span>
+                @if ($isRetail)
+                    <span class="item-math"><bdi>{{ $line->package->describe((float) $line->pieces, $line->package_size) }}</bdi> × {{ $money($piecePrice($line)) }}</span>
+                    <span class="item-total money">{{ $money((float) $line->total_dinars) }}</span>
+                @else
+                    <span class="item-math"><bdi>{{ trans('orders.dozens', ['count' => \Illuminate\Support\Number::format((float) $line->quantity, maxPrecision: 2)]) }}</bdi> × {{ $money($dozenPrice($line)) }}</span>
+                    <span class="item-total money">{{ $money((float) $line->total_dinars) }}</span>
+                    <span class="item-sets"><bdi>{{ $line->package->describe((float) $line->pieces, $line->package_size) }}</bdi></span>
+                @endif
             </div>
         @endforeach
 

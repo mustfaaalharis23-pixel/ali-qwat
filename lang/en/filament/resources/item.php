@@ -23,6 +23,7 @@ return [
         'supplier_id' => 'Supplier',
         'item_category_id' => 'Category',
         'sale_price' => 'Sale price of a dozen',
+        'piece_sale_price' => 'Sale price of a piece',
         'cost_price' => 'Cost of a dozen',
         'profit_margin' => 'Profit margin',
         'profit_margin_percentage' => 'Profit margin %',
@@ -86,6 +87,8 @@ return [
     ],
 
     'hints' => [
+        'piece_sale_price' => 'Left empty, a piece sells at the dozen\'s price ÷ 12 (:value). That is a division only; you can type its own price.',
+        'piece_sale_price_own' => 'The item\'s own piece price. Clear it to go back to the dozen\'s price ÷ 12.',
         'pieces_per_packet' => 'How many pieces one packet of this item holds: 20 or 24. The item is sold by the whole packet only, and its packet never changes.',
         'piece_price' => 'A piece :value',
         'cost_price' => 'Where it comes from: the final cost of one piece in dollars (its price + its transport) × 12 on the last purchase invoice both sides confirmed. The system writes it; it is never typed.',

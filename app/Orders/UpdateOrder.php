@@ -3,12 +3,15 @@
 namespace App\Orders;
 
 use App\Enums\OrderPaymentType;
+use App\Enums\OrderSaleType;
+use App\Enums\Package;
 use App\Metrics\Currency;
 use App\Metrics\FormattedValue;
 use App\Models\Customer;
 use App\Models\Item;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Orders\Checkout\Checkout;
 use App\Orders\Checkout\CheckoutData;
 use App\Orders\Checkout\CheckoutLine;
 use Illuminate\Support\Collection;
@@ -23,6 +26,7 @@ class UpdateOrder
      * a line that is not sent anymore is deleted, so its pieces go back to the stock. The stock rules of a sale apply to every line,
      * and the order's discount is spread again over its lines as they are after the edit.
      * An order with payments on it (its down payment too) keeps its customer and its payment type, and never drops below what was paid.
+     * An order keeps its original sale type. New retail lines use the current item price and must cover the piece's cost.
      * Either everything is saved or nothing is.
      *
      * @throws ValidationException
@@ -45,12 +49,26 @@ class UpdateOrder
 
         $this->ensureNewCustomerCanTakeTheOrder($order, $data);
 
-        $savedLines = $order->items()->get();
-        $items = Item::query()->findOrFail(array_values(array_unique(array_map(fn (CheckoutLine $line): int => $line->itemId, $data->lines))));
-        [$keptLines, $newLines] = $this->matchLines($savedLines, $data->lines);
-        $this->ensureItemsCanBeSold($items->whereIn('id', array_map(fn (CheckoutLine $line): int => $line->itemId, $newLines)));
+        return DB::transaction(function () use ($order, $data): Order {
+            $order->refreshForUpdate();
+            $savedLines = $order->items()->get();
+            $itemIds = array_values(array_unique(array_map(fn (CheckoutLine $line): int => $line->itemId, $data->lines)));
+            $items = Item::query()
+                ->whereKey([...$itemIds, ...$savedLines->pluck('item_id')->all()])
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->findOrFail($itemIds);
+            [$keptLines, $newLines] = $this->matchLines($savedLines, $data->lines);
+            Checkout::ensureLinesFitTheSaleType($order->sale_type, $data->lines);
 
-        return DB::transaction(function () use ($order, $data, $savedLines, $items, $keptLines, $newLines): Order {
+            if ($order->sale_type === OrderSaleType::Retail) {
+                Checkout::ensurePiecePricesFit($newLines, $items);
+            } else {
+                $this->ensureItemsCanBeSold($items->whereIn('id', array_map(fn (CheckoutLine $line): int => $line->itemId, $newLines)));
+            }
+
+            $previousRate = $order->dinar_rate;
             $order->update([
                 'customer_id' => $data->customerId,
                 'payment_type' => $data->paymentType,
@@ -61,7 +79,11 @@ class UpdateOrder
             ]);
 
             foreach ($keptLines as $lineId => $line) {
-                $this->fillLine($savedLines->find($lineId), $items->find($line->itemId), $line)->save();
+                $soldLine = $this->fillLine($savedLines->find($lineId), $items->find($line->itemId), $line);
+                if ($order->dinar_rate !== $previousRate && $soldLine->package === Package::Piece) {
+                    $soldLine->piece_price_dinars = Order::priceInDinars($soldLine->price, $order->dinar_rate, Item::PIECES_IN_A_DOZEN);
+                }
+                $soldLine->save();
             }
 
             foreach ($newLines as $line) {
@@ -72,7 +94,8 @@ class UpdateOrder
                     'item_id' => $item->id,
                     'lens_power_id' => $line->lensPowerId,
                     'colors' => $line->colors,
-                    'price' => $item->sale_price,
+                    'price' => $line->dozenPriceFor($item),
+                    'package' => $line->pieces === null ? Package::Packet : Package::Piece,
                 ]), $item, $line)->save();
             }
 
@@ -104,6 +127,7 @@ class UpdateOrder
         foreach ($lines as $line) {
             $match = $savedLines->first(fn (OrderItem $saved): bool => ! isset($kept[$saved->id])
                 && (int) $saved->item_id === $line->itemId
+                && $saved->sold_color_id === $line->soldColorId
                 && Item::packetTypeKey($saved->lens_power_id, $saved->colors) === Item::packetTypeKey($line->lensPowerId, $line->colors));
 
             if ($match === null) {
@@ -118,12 +142,20 @@ class UpdateOrder
 
     /**
      * Puts the line's packets on the sold line as pieces (the packets × the item's pieces per packet), or its dozens for a line
-     * without packets. An item without a packet size is not sold by the packet.
+     * without packets. A retail line takes its pieces and their sold color.
+     * An item without a packet size is not sold by the packet.
      *
      * @throws ValidationException
      */
     private function fillLine(OrderItem $orderItem, Item $item, CheckoutLine $line): OrderItem
     {
+        if ($line->pieces !== null) {
+            $orderItem->pieces = $line->pieces;
+            $orderItem->sold_color_id = $line->soldColorId;
+
+            return $orderItem;
+        }
+
         if ($line->packets === null) {
             $orderItem->quantity = $line->quantity;
 

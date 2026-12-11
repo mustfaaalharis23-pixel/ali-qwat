@@ -26,6 +26,7 @@ interface ItemValues extends Record<string, unknown> {
     description: string;
     is_active: boolean;
     sale_price: string;
+    piece_sale_price: string;
 }
 
 /**
@@ -48,6 +49,7 @@ function ItemForm({ item, canSeeTheCost }: { item: ItemRow | null; canSeeTheCost
         description: item?.description ?? '',
         is_active: item?.is_active ?? true,
         sale_price: item ? String(item.sale_price ?? '') : '',
+        piece_sale_price: item?.piece_sale_price != null ? String(item.piece_sale_price) : '',
     });
     const actions = useRecordActions<ItemRow>('/items', { label: (record) => record.name, onDeleted: () => navigate('/items') });
 
@@ -61,12 +63,13 @@ function ItemForm({ item, canSeeTheCost }: { item: ItemRow | null; canSeeTheCost
             body.append('description', values.description);
             body.append('is_active', values.is_active ? '1' : '0');
             body.append('sale_price', values.sale_price);
+            body.append('piece_sale_price', values.piece_sale_price);
             if (image) body.append('image', image);
             if (item) body.append('_method', 'PUT');
             return api.post<{ data: ItemRow }>(item ? `/items/${item.id}` : '/items', body);
         },
         {
-            invalidate: ITEM_INVALIDATE,
+            invalidate: [...ITEM_INVALIDATE, 'sales-checkout'],
             success: t('admin.actions.saved'),
             onSuccess: (result) => another.after(() => navigate(`/items/${result.data.id}`)),
             onError: form.fail,
@@ -74,6 +77,7 @@ function ItemForm({ item, canSeeTheCost }: { item: ItemRow | null; canSeeTheCost
     );
 
     const submit = () => save.mutate(form.values);
+    const dividedPiecePrice = (Number(form.values.sale_price.replace(/,/g, '')) || 0) / 12;
     const title = item ? `${t('admin.actions.edit')}: ${item.name}` : `${t('admin.actions.create')} ${t('filament/resources/item.label')}`;
     const crumbs = [{ label: t('filament/resources/item.plural_label'), to: '/items' }, ...(item ? [{ label: item.name, to: `/items/${item.id}` }] : []), { label: item ? t('admin.actions.edit') : t('admin.actions.create') }];
 
@@ -199,6 +203,25 @@ function ItemForm({ item, canSeeTheCost }: { item: ItemRow | null; canSeeTheCost
                     <CardBody className="grid gap-5 md:grid-cols-3">
                         <Field label={t('filament/resources/item.fields.sale_price')} error={form.errors.sale_price}>
                             {(id) => <MoneyInput id={id} value={form.values.sale_price} onChange={(value) => form.set('sale_price', value)} invalid={Boolean(form.errors.sale_price)} />}
+                        </Field>
+                        <Field
+                            label={t('filament/resources/item.fields.piece_sale_price')}
+                            hint={
+                                form.values.piece_sale_price.trim() === ''
+                                    ? t('filament/resources/item.hints.piece_sale_price', { value: number(dividedPiecePrice) })
+                                    : t('filament/resources/item.hints.piece_sale_price_own')
+                            }
+                            error={form.errors.piece_sale_price}
+                        >
+                            {(id) => (
+                                <MoneyInput
+                                    id={id}
+                                    value={form.values.piece_sale_price}
+                                    placeholder={number(dividedPiecePrice)}
+                                    onChange={(value) => form.set('piece_sale_price', value)}
+                                    invalid={Boolean(form.errors.piece_sale_price)}
+                                />
+                            )}
                         </Field>
                         {canSeeTheCost && (
                             <Field label={t('filament/resources/item.fields.cost_price')} hint={t('filament/resources/item.hints.cost_price')}>

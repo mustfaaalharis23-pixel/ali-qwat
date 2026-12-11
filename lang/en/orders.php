@@ -6,17 +6,33 @@ return [
         'postpaid' => 'Postpaid',
     ],
 
+    'sale_types' => [
+        'wholesale' => 'Wholesale',
+        'retail' => 'Retail',
+    ],
+
     'packages' => [
         'packet' => 'Packet',
+        'piece' => 'Piece',
     ],
 
     'package_counts' => [
         'packet' => ':count packet|:count packets',
+        'piece' => ':count piece|:count pieces',
     ],
 
     'dozens' => ':count dozens',
 
     'validation' => [
+        'quote_changed' => 'The order pricing has changed. Review the updated prices and total, then confirm again.',
+        'retail_line_unit' => 'Enter the quantity for line :position of this retail order as a positive whole number of pieces only.',
+        'wholesale_line_unit' => 'Enter the quantity for line :position of this wholesale order as a positive whole number of packets only.',
+        'choose_retail_color' => 'Choose the color of the pieces being sold.',
+        'retail_color_not_in_packet' => 'Choose a color from the selected packet.',
+        'price_from_item' => 'The price on line :position can only be changed on the item page.',
+        'piece_price_must_be_positive' => 'Check the selling price of :item on the item page. Its piece price must be greater than zero.',
+        'piece_price_below_cost' => 'The selling price of one piece of :item is below cost. Check the price on the item page.',
+        'quantity_more_than_left_of_packet_type_in_pieces' => 'There is not enough of :item at this power and these colors: only :available pieces left.',
         'dinar_rate_out_of_the_market' => 'The exchange rate is the thousands of dinars for 100 dollars, between :min and :max. For example, 170 means 1 $ = 1,700 dinars.',
         'quantity_not_whole_packets' => 'An item is sold by the whole packet only: one packet is :size pieces.',
         'quantity_must_be_whole_pieces' => 'The quantity must be whole pieces: there is no half a piece.',

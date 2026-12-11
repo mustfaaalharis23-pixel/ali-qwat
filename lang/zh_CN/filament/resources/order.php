@@ -6,6 +6,9 @@ return [
     'navigation_label' => '订单',
 
     'fields' => [
+        'sale_type' => '销售方式',
+        'pieces' => '副数',
+        'piece_price' => '每副价格',
         'dinar_rate' => '汇率',
         'cost_price' => '成本价',
         'total_cost' => '总成本',
@@ -70,6 +73,22 @@ return [
     ],
 
     'checkout' => [
+        'sold_color' => '商品颜色',
+        'choose_sold_color' => '请选择商品颜色',
+        'color_stock' => ':color · 剩余 :pieces 件',
+        'sale_type_hint' => '批发按整包、按每打价格销售。零售按副销售，也可销售已拆开包中的散副。',
+        'sale_type_locked' => '订单保存后销售方式不能更改。',
+        'sale_type_clears_cart' => '更改销售方式会清空购物车。',
+        'per_piece' => '每副',
+        'divided_price' => '仅为除法价格',
+        'pieces_label' => '副数',
+        'pieces' => ':value 副',
+        'packets_and_loose' => ':packets 包 + :pieces 副',
+        'available_pieces' => '库存 :packets 包 + :loose 副（共 :pieces 副）',
+        'in_cart_pieces' => '购物车中 :pieces 副',
+        'breakdown_pieces' => ':pieces 副 × :price',
+        'not_enough_pieces' => '库存不足 · 仅剩 :pieces 副',
+        'cart_empty_hint_retail' => '选择商品并添加副数开始销售',
         'dinar_rate_unit' => '千 IQD',
         'per_dollar' => '1 美元 = :value IQD',
         'in_dollars' => '美元 :amount',
@@ -116,6 +135,7 @@ return [
         'weeks_to_finish' => ':weeks 周内付清，约在 :date',
         'last_payment' => '，最后一期 :amount',
         'confirm' => '确认销售',
+        'refresh_total' => '重新计算总额',
         'not_enough' => '库存不足 · 剩余 :packets 包（:dozens 打）',
     ],
 ];

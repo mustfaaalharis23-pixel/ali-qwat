@@ -12,9 +12,10 @@ class PackageController extends Controller
     /**
      * The packages the app offers when selling, one list for all the items, from the smallest.
      * The list lives on the server only, so changing it reaches the app without a new version.
+     * The app sells wholesale only, so it is offered the packet alone.
      */
     public function index(): AnonymousResourceCollection
     {
-        return PackageResource::collection(Package::cases());
+        return PackageResource::collection([Package::Packet]);
     }
 }

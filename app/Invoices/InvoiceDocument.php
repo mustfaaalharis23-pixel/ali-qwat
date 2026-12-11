@@ -2,6 +2,7 @@
 
 namespace App\Invoices;
 
+use App\Enums\OrderSaleType;
 use App\Metrics\Currency;
 use App\Models\Item;
 use App\Models\Order;
@@ -20,19 +21,22 @@ use Spatie\Browsershot\Browsershot;
 class InvoiceDocument
 {
     /**
-     * The invoice as a page. It is the customer's invoice: what the order cost us, its profit, and its margin
-     * are never on it, so no caller can ask for them. Its amounts are in dinars as the order was sold: the dozen price and every line
-     * rounded up to 250 dinars, the discount and the total as the order keeps them, and the down payment at the order's own rate.
+     * The customer's invoice shows the prices in dinars at the order's exchange rate.
+     * Retail lines show the price of a piece and wholesale lines show the price of a dozen.
+     * The totals and discount come from the saved sale.
      */
     public function view(Order $order, string $format = 'a4'): View
     {
         $order->loadMissing(['customer', 'cashier', 'items.item', 'items.lensPower']);
+        $dinarRate = $order->dinar_rate ?? Order::latestDinarRate();
 
         return view("invoices.print.{$format}", [
             'order' => $order,
             'money' => fn (float $dinars): string => Number::format($dinars),
-            'dozenPrice' => fn (OrderItem $line): float => Order::priceInDinars((float) $line->price, $order->dinar_rate ?? Order::latestDinarRate()),
-            'inDinars' => fn (float $dollars): float => Order::inDinars($dollars, $order->dinar_rate ?? Order::latestDinarRate()),
+            'dozenPrice' => fn (OrderItem $line): float => Order::priceInDinars((float) $line->price, $dinarRate),
+            'piecePrice' => fn (OrderItem $line): float => $line->retailUnitPriceInDinars($dinarRate),
+            'isRetail' => $order->sale_type === OrderSaleType::Retail,
+            'inDinars' => fn (float $dollars): float => Order::inDinars($dollars, $dinarRate),
             'currency' => Currency::IraqiDinar->symbol(),
             'fonts' => $this->fontFaces(),
             'picture' => fn (?Item $item): ?string => $this->picture($item),

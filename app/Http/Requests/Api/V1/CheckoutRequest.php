@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Api\V1;
 
 use App\Enums\OrderPaymentType;
+use App\Enums\OrderSaleType;
 use App\Models\Item;
 use App\Orders\Checkout\CheckoutData;
 use App\Orders\Checkout\CheckoutLine;
@@ -25,15 +26,30 @@ class CheckoutRequest extends FormRequest
         return [
             'customer_id' => ['required', 'integer', 'exists:customers,id'],
             'payment_type' => ['required', Rule::enum(OrderPaymentType::class)],
+            'sale_type' => ['sometimes', Rule::in([OrderSaleType::Wholesale->value])],
             'notes' => ['nullable', 'string'],
             'down_payment' => ['nullable', 'numeric'],
             'lines' => ['required', 'array', 'min:1'],
             'lines.*.item_id' => ['required', 'integer', 'exists:items,id'],
             'lines.*.packets' => ['required', 'integer', 'gt:0', $this->itemWithAPacket()],
+            'lines.*.pieces' => ['prohibited'],
+            'lines.*.piece_price' => ['prohibited'],
             'lines.*.lens_power_id' => ['nullable', 'integer', 'exists:lens_powers,id'],
             'lines.*.colors' => ['nullable', 'array'],
             'lines.*.colors.*.color_id' => ['required', 'integer', 'exists:colors,id'],
             'lines.*.colors.*.pieces' => ['required', 'integer', 'gt:0'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'lines.*.packets.required' => __('orders.validation.wholesale_line_unit'),
+            'lines.*.pieces.prohibited' => __('orders.validation.wholesale_line_unit'),
+            'lines.*.piece_price.prohibited' => __('orders.validation.price_from_item'),
         ];
     }
 

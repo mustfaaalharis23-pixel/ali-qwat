@@ -381,14 +381,15 @@ class ItemController extends Controller
 
     /**
      * The fields of the item form. The image is required on a new item; an item being edited keeps its image unless
-     * a new one is sent. A sale price left empty is saved as 0, to be set later. The category is optional, and a deleted
-     * category cannot be chosen.
+     * a new one is sent. A sale price left empty is saved as 0, to be set later. A piece price left empty is saved as none, so a
+     * piece sells at the dozen's price ÷ 12. The category is optional, and a deleted category cannot be chosen.
      *
      * @return array<string, mixed>
      */
     private function validated(Request $request, ?Item $item = null): array
     {
         $this->stripThousandsSeparators($request, 'sale_price');
+        $this->stripThousandsSeparators($request, 'piece_sale_price');
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
@@ -399,7 +400,8 @@ class ItemController extends Controller
             'description' => ['nullable', 'string'],
             'is_active' => ['sometimes', 'boolean'],
             'sale_price' => ['nullable', 'numeric', 'min:0'],
-        ], attributes: collect(['name', 'supplier_id', 'item_category_id', 'image', 'pieces_per_packet', 'description', 'is_active', 'sale_price'])
+            'piece_sale_price' => ['nullable', 'numeric', 'gt:0'],
+        ], attributes: collect(['name', 'supplier_id', 'item_category_id', 'image', 'pieces_per_packet', 'description', 'is_active', 'sale_price', 'piece_sale_price'])
             ->mapWithKeys(fn (string $field): array => [$field => __("filament/resources/item.fields.{$field}")])
             ->all());
 
@@ -410,6 +412,7 @@ class ItemController extends Controller
         }
 
         $data['sale_price'] = (float) ($data['sale_price'] ?? 0);
+        $data['piece_sale_price'] = filled($data['piece_sale_price'] ?? null) ? (float) $data['piece_sale_price'] : null;
 
         if (array_key_exists('is_active', $data)) {
             $data['is_active'] = (bool) $data['is_active'];

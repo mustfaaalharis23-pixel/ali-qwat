@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Image as ImageIcon, Minus, Package, Plus, Search, ShoppingCart, Trash2, TriangleAlert, Truck, X } from 'lucide-react';
-import { api } from '../../lib/api';
+import { api, ApiError } from '../../lib/api';
 import { cn, money, number } from '../../lib/format';
 import { useCreateAnother, useForm, useSave } from '../../lib/form';
 import { useT } from '../../lib/i18n';
@@ -11,7 +11,7 @@ import { Badge, Button, Card, CardBody, CardHeader, DateInput, Empty, Field, Inp
 import { PageHeader } from '../../components/PageHeader';
 import { SearchSelect } from '../../components/SearchSelect';
 import { QueryError } from '../../pages/NotFound';
-import type { CartLineInput, CartSummary, ItemCard } from './types';
+import type { CartLineInput, CartSummary, ItemCard, SaleType } from './types';
 
 interface EditData {
     id: number;
@@ -25,6 +25,7 @@ interface EditData {
     discount_dinars: number | null;
     dinar_rate: number | null;
     has_payments: boolean;
+    sale_type: SaleType;
     lines: CartLineInput[];
 }
 
@@ -34,9 +35,12 @@ const today = () => {
     return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 };
 
-const sameLine = (a: Omit<CartLineInput, 'packets'>, b: Omit<CartLineInput, 'packets'>) =>
+type LineIdentity = Pick<CartLineInput, 'item_id' | 'lens_power_id' | 'colors' | 'sold_color_id'>;
+
+const sameLine = (a: LineIdentity, b: LineIdentity) =>
     a.item_id === b.item_id &&
     (a.lens_power_id ?? null) === (b.lens_power_id ?? null) &&
+    (a.sold_color_id ?? null) === (b.sold_color_id ?? null) &&
     JSON.stringify([...a.colors].sort((x, y) => x.color_id - y.color_id)) === JSON.stringify([...b.colors].sort((x, y) => x.color_id - y.color_id));
 
 /** The new sale page and the edit of an order: the same checkout cart. */
@@ -53,11 +57,12 @@ export function OrderFormPage() {
  * power and the colors of the packets on an item's card, and adds whole packets; the cart beside them shows each line with its pieces,
  * its dozens at the price of a dozen, and the total, with one discount off the whole sale (an amount or a percent). The prices and
  * every sale rule are the server's. On an edit, an order with payments keeps its customer and its payment type, and its down payment
- * is not edited.
+ * is not edited. A new retail line takes its item's piece price. A saved line keeps its original price.
  */
 function CheckoutForm({ order }: { order: EditData | null }) {
     const t = useT();
     const navigate = useNavigate();
+    const queryClient = useQueryClient();
     const another = useCreateAnother();
     const key = 'filament/resources/order.';
     const field = (name: string) => t(`${key}fields.${name}`);
@@ -70,10 +75,16 @@ function CheckoutForm({ order }: { order: EditData | null }) {
         notes: order?.notes ?? '',
         down_payment: '',
         weekly_payment: order?.weekly_payment ? String(order.weekly_payment) : '',
+        dinar_rate: order?.dinar_rate == null ? null : String(order.dinar_rate),
     });
+    const [saleType, setSaleType] = useState<SaleType>(order?.sale_type ?? 'wholesale');
+    const retail = saleType === 'retail';
+    /** What a cart line counts: its pieces on a retail sale, its whole packets on a wholesale one. */
+    const countKey = retail ? 'pieces' : 'packets';
     const [cart, setCart] = useState<CartLineInput[]>(order?.lines ?? []);
     const [discountPercent, setDiscountPercent] = useState<number | null>(null);
-    const [dinarRate, setDinarRate] = useState<string>(order?.dinar_rate ? String(order.dinar_rate) : '');
+    const dinarRate = form.values.dinar_rate;
+    const [lastPreviewRate, setLastPreviewRate] = useState<string | null>(null);
     // The discount is typed in dinars, as the seller and the customer speak; the server keeps it in dinars and in dollars at the sale's rate.
     const [discountDinars, setDiscountDinars] = useState<string>(order?.discount_dinars ? String(order.discount_dinars) : '');
     const [searchText, setSearchText] = useState('');
@@ -82,6 +93,7 @@ function CheckoutForm({ order }: { order: EditData | null }) {
     const [categoryId, setCategoryId] = useState<number | null>(null);
     const [chosenPowers, setChosenPowers] = useState<Record<string, number | 'none'>>({});
     const [chosenTypes, setChosenTypes] = useState<Record<string, string>>({});
+    const [chosenRetailColors, setChosenRetailColors] = useState<Record<string, string>>({});
     const [typed, setTyped] = useState<Record<number, string>>({});
 
     useEffect(() => {
@@ -89,16 +101,31 @@ function CheckoutForm({ order }: { order: EditData | null }) {
         return () => clearTimeout(timer);
     }, [searchText]);
 
-    const typedRate = dinarRate === '' ? null : Number(dinarRate);
+    const typedRate = dinarRate || null;
     const discountInDinars = discountPercent === null ? Number(discountDinars || 0) : null;
-    const body = { order_id: order?.id, search, item_category_id: categoryId, cart, chosen_powers: chosenPowers, chosen_types: chosenTypes, discount_dinars: discountInDinars, discount_percent: discountPercent, dinar_rate: typedRate };
-    const { data, isLoading, isFetching } = useQuery({
+    const body = { order_id: order?.id, sale_type: saleType, search, item_category_id: categoryId, cart, chosen_powers: chosenPowers, chosen_types: chosenTypes, discount_dinars: discountInDinars, discount_percent: discountPercent, dinar_rate: typedRate };
+    const { data, isLoading, isFetching, fetchStatus, isPlaceholderData, error: previewError, refetch } = useQuery({
         queryKey: ['sales-checkout', body],
         queryFn: () => api.post<{ items: ItemCard[]; summary: CartSummary }>('/orders/checkout', body),
         placeholderData: keepPreviousData,
     });
-    const items = data?.items ?? [];
-    const summary = data?.summary;
+    const rateError = (previewError instanceof ApiError ? previewError.errors.dinar_rate?.[0] : undefined) ?? form.errors.dinar_rate;
+    const previousPreview = rateError ? queryClient.getQueryData<typeof data>(['sales-checkout', { ...body, dinar_rate: lastPreviewRate }]) : undefined;
+    const cartLines = data?.summary.lines ?? previousPreview?.summary.lines ?? [];
+    const items = (data?.items ?? previousPreview?.items ?? []).map((card) => {
+        const colorKey = card.lineKey ?? '';
+        const colorOptions = retail ? card.retailColors : [];
+        const selectedColor = colorOptions.length === 1
+            ? colorOptions[0]
+            : colorOptions.find((color) => String(color.id) === chosenRetailColors[colorKey]);
+        const cardLine = card.line;
+        const inCart = cardLine ? cart.find((entry) => sameLine(entry, { ...cardLine, sold_color_id: selectedColor?.id }))?.[countKey] ?? 0 : 0;
+        const coloredRetail = retail && Boolean(cardLine?.colors.length);
+        const cannotAdd = card.isOutOfStock || (coloredRetail && (!selectedColor || selectedColor.piecesLeft === 0));
+
+        return { card, colorKey, colorOptions, selectedColor, inCart, cannotAdd };
+    });
+    const summary = fetchStatus === 'idle' && !isPlaceholderData && !previewError && !rateError ? data?.summary : undefined;
     // What is left after the down payment, paid off at the weekly payment: how many weeks, around which date, and the last payment
     // when it is smaller. Only on a new sale, since an edited order may already have payments on it.
     const weeklyPlan = (() => {
@@ -121,43 +148,65 @@ function CheckoutForm({ order }: { order: EditData | null }) {
     const isPostpaid = form.values.payment_type === 'postpaid';
     const iqd = t('metrics.currencies.IQD');
 
+    const { setValues } = form;
     useEffect(() => {
-        if (dinarRate === '' && summary) setDinarRate(String(summary.dinarRate));
-    }, [summary, dinarRate]);
+        if (!data || isPlaceholderData) return;
+        setLastPreviewRate(typedRate);
+        if (dinarRate === null) {
+            setValues((current) => current.dinar_rate === null ? { ...current, dinar_rate: String(data.summary.dinarRate) } : current);
+        }
+    }, [data, isPlaceholderData, typedRate, dinarRate, setValues]);
     const locked = Boolean(order?.has_payments);
 
-    const notEnough = (packets: number, dozens: string) => toast.error(checkout('not_enough', { packets, dozens }));
+    const notEnough = (left: { packets: number; pieces: number; dozens: string }) =>
+        toast.error(retail ? checkout('not_enough_pieces', { pieces: left.pieces }) : checkout('not_enough', { packets: left.packets, dozens: left.dozens }));
 
-    const addPackets = (card: ItemCard) => {
-        if (!card.line) return notEnough(0, '0');
+    const addToCart = (card: ItemCard, soldColor?: ItemCard['retailColors'][number]) => {
+        if (!card.line) return notEnough({ packets: 0, pieces: 0, dozens: '0' });
+        if (retail && card.line.colors.length > 0 && !soldColor) return;
+        const line = { ...card.line, sold_color_id: soldColor?.id };
         const wanted = Math.max(1, Math.floor(Number(typed[card.id] || 1)));
-        let packets = card.inCart + wanted;
-        if (packets > card.packetsLeft) {
-            notEnough(card.packetsLeft, card.dozensLeft);
-            packets = card.packetsLeft;
+        const left = retail ? Math.min(card.piecesLeft, soldColor?.piecesLeft ?? card.piecesLeft) : card.packetsLeft;
+        let count = (cart.find((entry) => sameLine(entry, line))?.[countKey] ?? 0) + wanted;
+        if (count > left) {
+            notEnough({ packets: card.packetsLeft, pieces: left, dozens: card.dozensLeft });
+            count = left;
         }
-        if (packets <= 0) return;
-        const line = card.line;
+        if (count <= 0) return;
         setCart((current) => {
             const exists = current.some((entry) => sameLine(entry, line));
-            return exists ? current.map((entry) => (sameLine(entry, line) ? { ...entry, packets } : entry)) : [...current, { ...line, packets }];
+            return exists ? current.map((entry) => (sameLine(entry, line) ? { ...entry, [countKey]: count } : entry)) : [...current, { ...line, [countKey]: count }];
         });
         setTyped((current) => ({ ...current, [card.id]: '' }));
     };
 
-    const setPackets = (index: number, packets: number) => {
-        const line = summary?.lines[index];
-        if (!line) return;
-        const match = (entry: CartLineInput) => sameLine(entry, { item_id: line.item_id, lens_power_id: line.lens_power_id, colors: line.colorIds });
-        if (packets <= 0) {
+    const lineMatch = (index: number) => {
+        const line = cartLines[index];
+        return line ? (entry: CartLineInput) => sameLine(entry, { item_id: line.item_id, lens_power_id: line.lens_power_id, colors: line.colorIds, sold_color_id: line.soldColorId }) : null;
+    };
+
+    const setCount = (index: number, count: number) => {
+        const line = cartLines[index];
+        const match = lineMatch(index);
+        if (!line || !match) return;
+        if (count <= 0) {
             setCart((current) => current.filter((entry) => !match(entry)));
             return;
         }
-        if (packets > line.packetsLeft) {
-            notEnough(line.packetsLeft, line.dozensLeft);
-            packets = line.packetsLeft;
+        const left = retail ? line.piecesLeft : line.packetsLeft;
+        if (count > left) {
+            notEnough({ packets: line.packetsLeft, pieces: line.piecesLeft, dozens: line.dozensLeft });
+            count = left;
         }
-        setCart((current) => current.map((entry) => (match(entry) ? { ...entry, packets } : entry)));
+        setCart((current) => current.map((entry) => (match(entry) ? { ...entry, [countKey]: count } : entry)));
+    };
+
+    const changeSaleType = (type: SaleType) => {
+        if (order || type === saleType) return;
+        if (cart.length > 0) toast.info(checkout('sale_type_clears_cart'));
+        setCart([]);
+        setTyped({});
+        setSaleType(type);
     };
 
     const setDiscountMode = (mode: 'amount' | 'percent') => {
@@ -170,15 +219,17 @@ function CheckoutForm({ order }: { order: EditData | null }) {
     };
 
     const save = useSave(
-        () => {
+        (quoteToken: string) => {
             const payload = {
                 ...form.values,
                 down_payment: !order && isPostpaid && form.values.down_payment !== '' ? Number(form.values.down_payment) : null,
                 weekly_payment: isPostpaid && form.values.weekly_payment !== '' ? Number(form.values.weekly_payment) : null,
                 discount_dinars: discountInDinars,
                 discount_percent: discountPercent,
-                dinar_rate: typedRate ?? summary?.dinarRate ?? null,
+                dinar_rate: typedRate ?? (dinarRate === null ? summary?.dinarRate : null),
+                sale_type: saleType,
                 lines: cart,
+                quote_token: quoteToken,
             };
             return order ? api.put<{ data: { id: number } }>(`/orders/${order.id}`, payload) : api.post<{ data: { id: number } }>('/orders', payload);
         },
@@ -186,16 +237,30 @@ function CheckoutForm({ order }: { order: EditData | null }) {
             invalidate: ['list', 'record', 'sales', 'metric'],
             success: order ? t('admin.actions.saved') : t('admin/sales.orders.created'),
             onSuccess: (result) => another.after(() => navigate(`/orders/${result.data.id}`)),
-            onError: form.fail,
+            onError: (error) => {
+                form.fail(error);
+                if (error instanceof ApiError && error.status === 422 && error.errors.quote_token) {
+                    void queryClient.invalidateQueries({ queryKey: ['sales-checkout'] });
+                }
+            },
         },
     );
 
     const submit = () => {
         if (cart.length === 0) return toast.error(checkout('cart_empty'));
-        save.mutate(undefined);
+        if (save.isPending || !summary?.quoteToken) return;
+        save.mutate(summary.quoteToken);
     };
 
-    const cartError = form.errors.items ?? form.errors.lines ?? form.errors.discount ?? form.errors.dinar_rate ?? form.errors.order;
+    const checkoutErrors = { ...form.errors };
+    if (previewError instanceof ApiError && previewError.status === 422) {
+        for (const [field, messages] of Object.entries(previewError.errors)) {
+            checkoutErrors[field] = messages[0];
+        }
+    }
+    const cartErrors = Object.entries(checkoutErrors).filter(([field]) =>
+        field.startsWith('lines.') || ['items', 'lines', 'sold_color_id', 'quantity', 'discount', 'order', 'quote_token'].includes(field),
+    );
 
     return (
         <>
@@ -206,7 +271,27 @@ function CheckoutForm({ order }: { order: EditData | null }) {
             />
 
             <Card className="mb-5">
-                <CardBody className="grid gap-4 md:grid-cols-3">
+                <CardBody className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+                    <Field label={field('sale_type')} required error={checkoutErrors.sale_type} hint={order ? checkout('sale_type_locked') : checkout('sale_type_hint')}>
+                        {() => (
+                            <div className="inline-flex w-full rounded-lg bg-subtle p-0.5 text-sm">
+                                {(['wholesale', 'retail'] as const).map((type) => (
+                                    <button
+                                        key={type}
+                                        type="button"
+                                        disabled={Boolean(order) && type !== saleType}
+                                        onClick={() => changeSaleType(type)}
+                                        className={cn(
+                                            'flex-1 rounded-md px-3 py-1.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+                                            type === saleType ? (type === 'retail' ? 'bg-warning-soft font-semibold text-warning-ink shadow-sm' : 'bg-surface font-semibold shadow-sm') : 'text-muted hover:text-ink',
+                                        )}
+                                    >
+                                        {t(`orders.sale_types.${type}`)}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </Field>
                     <Field label={field('customer_id')} required error={form.errors.customer_id} hint={locked ? t('orders.validation.paid_order_keeps_customer') : undefined}>
                         {(fieldId) => (
                             <SearchSelect
@@ -273,10 +358,10 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                                 ))}
                             </div>
                         )}
-                        {!isLoading && items.length === 0 && <Empty title={checkout('no_results')} />}
+                        {!isLoading && !rateError && items.length === 0 && <Empty title={checkout('no_results')} />}
                         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                            {items.map((card) => (
-                                <div key={card.id} className={cn('flex flex-col gap-3 rounded-xl border border-line p-3.5', card.inCart > 0 && 'border-accent/50 bg-accent-soft/20', card.isOutOfStock && 'border-warning/50 bg-warning-soft/30')}>
+                            {items.map(({ card, colorKey, colorOptions, selectedColor, inCart, cannotAdd }) => (
+                                <div key={card.id} className={cn('flex flex-col gap-3 rounded-xl border border-line p-3.5', inCart > 0 && 'border-accent/50 bg-accent-soft/20', card.isOutOfStock && 'border-warning/50 bg-warning-soft/30')}>
                                     <div className="flex items-start gap-3">
                                         <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-subtle text-faint">
                                             {card.image ? <img src={card.image} alt="" className="size-full object-cover" /> : <ImageIcon className="size-5" />}
@@ -285,9 +370,10 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                                             <p className="truncate font-medium">{card.name}</p>
                                             <p className="text-xs text-muted">
                                                 <span className="font-semibold text-accent tabular-nums">
-                                                    {card.priceDinars} {iqd}
+                                                    {rateError ? '—' : retail ? card.piecePriceDinars : card.priceDinars} {iqd}
                                                 </span>{' '}
-                                                / {checkout('per_dozen')} · <span dir="ltr" className="tabular-nums">{card.price} $</span>
+                                                / {retail ? checkout('per_piece') : checkout('per_dozen')} · <span dir="ltr" className="tabular-nums">{retail ? card.piecePrice : card.price} $</span>
+                                                {retail && card.isDividedPiecePrice && <span className="ms-1.5 text-[11px] text-faint">({checkout('divided_price')})</span>}
                                             </p>
                                             <p className="text-xs text-muted">{checkout('packet_size', { pieces: card.piecesPerPacket })}</p>
                                         </div>
@@ -324,7 +410,9 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                                                         className={cn('flex items-center justify-between gap-2 rounded-md border px-2 py-1 text-start text-xs', type.isSelected ? 'border-accent bg-accent-soft/60' : 'border-line hover:bg-subtle')}
                                                     >
                                                         <span className="truncate">{type.colors.length ? type.colors.map((color) => `${color.name} ${color.pieces}`).join(' · ') : checkout('no_colors')}</span>
-                                                        <span className="shrink-0 text-muted tabular-nums">{checkout('packets', { value: type.packets })}</span>
+                                                        <span className="shrink-0 text-muted tabular-nums">
+                                                            {retail && type.loosePieces > 0 ? checkout('packets_and_loose', { packets: type.packets, pieces: type.loosePieces }) : checkout('packets', { value: type.packets })}
+                                                        </span>
                                                     </button>
                                                 ))}
                                             </div>
@@ -356,12 +444,28 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                                                 )}
                                             </div>
                                         ) : (
-                                            <p className="text-xs text-muted">{checkout('available', { dozens: card.dozensLeft, packets: card.packetsLeft })}</p>
-                                        )}
-                                        {card.inCart > 0 && (
-                                            <p className="text-xs font-medium text-accent">
-                                                {t('admin/sales.checkout.in_cart', { packets: card.inCart })} · {card.inCartBreakdown}
+                                            <p className="text-xs text-muted">
+                                                {retail
+                                                    ? checkout('available_pieces', { packets: card.packetsLeft, loose: card.loosePieces, pieces: card.piecesLeft })
+                                                    : checkout('available', { dozens: card.dozensLeft, packets: card.packetsLeft })}
                                             </p>
+                                        )}
+                                        {inCart > 0 && (
+                                            <p className="text-xs font-medium text-accent">
+                                                {retail ? checkout('in_cart_pieces', { pieces: inCart }) : `${t('admin/sales.checkout.in_cart', { packets: inCart })} · ${card.inCartBreakdown ?? ''}`}
+                                            </p>
+                                        )}
+                                        {colorOptions.length > 1 && (
+                                            <Select
+                                                aria-label={checkout('sold_color')}
+                                                value={selectedColor ? String(selectedColor.id) : ''}
+                                                placeholder={checkout('choose_sold_color')}
+                                                options={colorOptions.map((color) => ({
+                                                    value: String(color.id),
+                                                    label: checkout('color_stock', { color: color.name, pieces: number(color.piecesLeft) }),
+                                                }))}
+                                                onChange={(event) => setChosenRetailColors((current) => ({ ...current, [colorKey]: event.target.value }))}
+                                            />
                                         )}
                                         <div className="flex gap-2">
                                             <Input
@@ -369,14 +473,14 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                                                 min={1}
                                                 dir="ltr"
                                                 placeholder="1"
-                                                disabled={card.isOutOfStock}
+                                                disabled={cannotAdd}
                                                 value={typed[card.id] ?? ''}
                                                 onChange={(event) => setTyped((current) => ({ ...current, [card.id]: event.target.value }))}
-                                                onKeyDown={(event) => event.key === 'Enter' && addPackets(card)}
+                                                onKeyDown={(event) => event.key === 'Enter' && addToCart(card, selectedColor)}
                                                 className="h-8 w-20 text-center"
-                                                aria-label={checkout('packets_label')}
+                                                aria-label={retail ? checkout('pieces_label') : checkout('packets_label')}
                                             />
-                                            <Button size="sm" variant="primary" className="flex-1" icon={<Plus className="size-3.5" />} disabled={card.isOutOfStock} onClick={() => addPackets(card)}>
+                                            <Button size="sm" variant="primary" className="flex-1" icon={<Plus className="size-3.5" />} disabled={cannotAdd} onClick={() => addToCart(card, selectedColor)}>
                                                 {checkout('add')}
                                             </Button>
                                         </div>
@@ -400,10 +504,14 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                         }
                     />
                     {cart.length === 0 ? (
-                        <Empty icon={<ShoppingCart className="size-5" />} title={checkout('cart_empty')} description={checkout('cart_empty_hint')} />
+                        <Empty icon={<ShoppingCart className="size-5" />} title={checkout('cart_empty')} description={retail ? checkout('cart_empty_hint_retail') : checkout('cart_empty_hint')} />
                     ) : (
                         <ul className="divide-y divide-line">
-                            {(summary?.lines ?? []).map((line, index) => (
+                            {cartLines.map((line, index) => {
+                                const match = lineMatch(index);
+                                const entry = match ? cart.find(match) : undefined;
+                                const count = entry?.[countKey] ?? (retail ? line.pieces : line.packets);
+                                return (
                                 <li key={line.key} className="px-5 py-3">
                                     <div className="flex items-start justify-between gap-2">
                                         <div className="min-w-0">
@@ -415,36 +523,42 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                                                 ))}
                                             </div>
                                         </div>
-                                        <button type="button" onClick={() => setPackets(index, 0)} className="rounded-md p-1 text-faint hover:bg-danger-soft hover:text-danger" aria-label={checkout('remove')}>
+                                        <button type="button" onClick={() => setCount(index, 0)} className="rounded-md p-1 text-faint hover:bg-danger-soft hover:text-danger" aria-label={checkout('remove')}>
                                             <Trash2 className="size-4" />
                                         </button>
                                     </div>
                                     <div className="mt-2 flex items-center justify-between gap-3">
                                         <div className="flex items-center rounded-lg border border-line">
-                                            <button type="button" className="p-1.5 text-muted hover:text-ink" onClick={() => setPackets(index, line.packets - 1)} aria-label={checkout('remove')}>
+                                            <button type="button" className="p-1.5 text-muted hover:text-ink" onClick={() => setCount(index, count - 1)} aria-label={checkout('remove')}>
                                                 <Minus className="size-3.5" />
                                             </button>
                                             <input
                                                 type="number"
                                                 dir="ltr"
-                                                value={line.packets}
-                                                onChange={(event) => setPackets(index, Math.floor(Number(event.target.value) || 0))}
+                                                value={count}
+                                                onChange={(event) => setCount(index, Math.floor(Number(event.target.value) || 0))}
                                                 className="w-12 bg-transparent text-center text-sm tabular-nums outline-none"
-                                                aria-label={checkout('packets_label')}
+                                                aria-label={retail ? checkout('pieces_label') : checkout('packets_label')}
                                             />
-                                            <button type="button" className="p-1.5 text-muted hover:text-ink" onClick={() => setPackets(index, line.packets + 1)} aria-label={checkout('add')}>
+                                            <button type="button" className="p-1.5 text-muted hover:text-ink" onClick={() => setCount(index, count + 1)} aria-label={checkout('add')}>
                                                 <Plus className="size-3.5" />
                                             </button>
                                         </div>
                                         <span className="text-sm font-semibold tabular-nums">
                                             <span className="text-accent">
-                                                {line.totalDinarsText} {iqd}
+                                                {summary ? line.totalDinarsText : '—'} {iqd}
                                             </span>
                                         </span>
                                     </div>
-                                    <p className="mt-1 text-xs text-muted tabular-nums">{line.breakdown}</p>
+                                    {retail && (
+                                        <p className="mt-2 text-xs text-muted">
+                                            {field('piece_price')} <bdi className="tabular-nums">{number(line.piecePrice)} $</bdi>
+                                        </p>
+                                    )}
+                                    {summary && <p className="mt-1 text-xs text-muted tabular-nums">{line.breakdown}</p>}
                                 </li>
-                            ))}
+                                );
+                            })}
                         </ul>
                     )}
 
@@ -452,15 +566,16 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                         <div className="flex items-center justify-between gap-3 rounded-xl bg-info-soft/60 px-3 py-2.5">
                             <div className="min-w-0">
                                 <p className="text-[13px] font-medium">{field('dinar_rate')}</p>
-                                {summary && <p className="text-xs font-medium text-info tabular-nums">{checkout('per_dollar', { value: number(summary.dinarRate * 10) })}</p>}
+                                {rateError ? <p id="dinar-rate-error" role="alert" className="text-xs text-danger">{rateError}</p> : summary && <p className="text-xs font-medium text-info tabular-nums">{checkout('per_dollar', { value: number(summary.dinarRate * 10) })}</p>}
                             </div>
                             <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted">
                                 <span dir="ltr">100 $ =</span>
                                 <MoneyInput
                                     dir="ltr"
                                     value={dinarRate}
-                                    onChange={setDinarRate}
-                                    invalid={Boolean(form.errors.dinar_rate)}
+                                    onChange={(value) => form.set('dinar_rate', value)}
+                                    invalid={Boolean(rateError)}
+                                    aria-describedby={rateError ? 'dinar-rate-error' : undefined}
                                     aria-label={field('dinar_rate')}
                                     className="h-8 w-20 text-center font-semibold text-info"
                                 />
@@ -471,7 +586,7 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                         <div className="space-y-3 text-sm">
                             <div className="flex justify-between">
                                 <span className="text-muted">{checkout('subtotal')}</span>
-                                <span className="font-semibold tabular-nums">{summary?.subtotalDinarsText ?? '0'}</span>
+                                <span className="font-semibold tabular-nums">{summary?.subtotalDinarsText ?? '—'}</span>
                             </div>
 
                             <div className="space-y-2">
@@ -539,7 +654,7 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                                 <span className="text-base font-semibold text-success">{checkout('net_total')}</span>
                                 <span className="text-end">
                                     <span className="block text-xl font-bold text-success tabular-nums">
-                                        {summary?.totalDinarsText ?? '0'} {iqd}
+                                        {summary?.totalDinarsText ?? '—'} {iqd}
                                     </span>
                                     {summary && (
                                         <span dir="ltr" className="block text-xs text-success/70 tabular-nums">
@@ -565,12 +680,22 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                             {(fieldId) => <Textarea id={fieldId} rows={2} placeholder={checkout('optional')} value={form.values.notes} onChange={(event) => form.set('notes', event.target.value)} />}
                         </Field>
 
-                        {cartError && <p className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">{cartError}</p>}
+                        {cartErrors.length > 0 && (
+                            <ul role="alert" className="space-y-1 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">
+                                {cartErrors.map(([field, message]) => <li key={field}>{message}</li>)}
+                            </ul>
+                        )}
 
+                        {previewError && !(previewError instanceof ApiError && previewError.status === 422) && (
+                            <Button className="w-full" loading={isFetching} onClick={() => void refetch()}>
+                                {checkout('refresh_total')}
+                            </Button>
+                        )}
                         <Button
                             variant="primary"
                             className="w-full"
-                            loading={save.isPending}
+                            loading={save.isPending || isFetching}
+                            disabled={!summary?.quoteToken}
                             onClick={() => {
                                 another.ask(false);
                                 submit();
@@ -578,7 +703,7 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                         >
                             {order ? t('admin.actions.save_changes') : checkout('confirm')}
                         </Button>
-                        {!order && <CreateAnotherButton another={another} className="w-full" disabled={save.isPending} onClick={submit} />}
+                        {!order && <CreateAnotherButton another={another} className="w-full" disabled={save.isPending || !summary?.quoteToken} onClick={submit} />}
                     </div>
                 </Card>
             </div>

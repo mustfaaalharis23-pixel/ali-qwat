@@ -6,17 +6,33 @@ return [
         'postpaid' => '赊账',
     ],
 
+    'sale_types' => [
+        'wholesale' => '批发',
+        'retail' => '零售',
+    ],
+
     'packages' => [
         'packet' => '包',
+        'piece' => '副',
     ],
 
     'package_counts' => [
         'packet' => ':count 包|:count 包',
+        'piece' => ':count 副|:count 副',
     ],
 
     'dozens' => ':count 打',
 
     'validation' => [
+        'quote_changed' => '订单金额已变化。请核对更新后的价格和总额，再次确认保存。',
+        'retail_line_unit' => '零售订单第 :position 行的数量只能按副填写，且必须为正整数。',
+        'wholesale_line_unit' => '批发订单第 :position 行的数量只能按包填写，且必须为正整数。',
+        'choose_retail_color' => '请选择所售商品的颜色。',
+        'retail_color_not_in_packet' => '请选择所选包内的颜色。',
+        'price_from_item' => '第 :position 行的售价只能在商品页面修改。',
+        'piece_price_must_be_positive' => '请在商品页面检查 :item 的售价。单副售价必须大于零。',
+        'piece_price_below_cost' => ':item 的单副售价低于成本。请在商品页面检查售价。',
+        'quantity_more_than_left_of_packet_type_in_pieces' => ':item 在此度数和这些颜色下数量不足：仅剩 :available 副。',
         'dinar_rate_out_of_the_market' => '汇率为每 100 美元兑多少千第纳尔，范围 :min 到 :max。例如 170 表示 1 $ = 1,700 第纳尔。',
         'quantity_not_whole_packets' => '商品只能按整包销售：一包为 :size 副。',
         'quantity_must_be_whole_pieces' => '数量必须是整副：没有半副。',

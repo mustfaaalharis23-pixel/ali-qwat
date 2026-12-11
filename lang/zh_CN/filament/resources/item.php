@@ -23,6 +23,7 @@ return [
         'supplier_id' => '供应商',
         'item_category_id' => '类别',
         'sale_price' => '每打售价',
+        'piece_sale_price' => '每副售价',
         'cost_price' => '每打成本',
         'profit_margin' => '利润',
         'profit_margin_percentage' => '利润率 %',
@@ -86,6 +87,8 @@ return [
     ],
 
     'hints' => [
+        'piece_sale_price' => '留空时，每副按每打售价 ÷ 12 销售（:value）。这只是除法算出的价格，可以填写自己的价格。',
+        'piece_sale_price_own' => '商品自己的每副售价。清空后恢复为每打售价 ÷ 12。',
         'pieces_per_packet' => '该商品一包有多少副：20 或 24。该商品只能按整包销售，其每包副数永不改变。',
         'piece_price' => '每副 :value',
         'cost_price' => '来源：最近一张经双方确认的采购单上，一副的美元最终成本（价格 + 运费）× 12。由系统填写，从不手动输入。',

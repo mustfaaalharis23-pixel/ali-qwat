@@ -3,10 +3,15 @@
 namespace Tests\Feature\Admin\Sales;
 
 use App\Enums\OrderPaymentType;
+use App\Models\Color;
 use App\Models\Customer;
+use App\Models\Invoice;
+use App\Models\InvoiceItem;
+use App\Models\Item;
 use App\Models\Order;
 use App\Orders\PayCustomerDebt;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class OrderApiTest extends SalesTestCase
 {
@@ -166,6 +171,127 @@ class OrderApiTest extends SalesTestCase
         $this->assertSame(0, Order::query()->count());
     }
 
+    public function test_a_zero_exchange_rate_returns_422_for_preview_and_save(): void
+    {
+        $item = $this->stockedItem();
+        $lines = [['item_id' => $item->id, 'pieces' => 2]];
+        $this->actingAs($this->superUser());
+
+        foreach ([[], $lines] as $cart) {
+            $this->postJson('/admin-api/orders/checkout', [
+                'sale_type' => 'retail',
+                'dinar_rate' => 0,
+                'cart' => $cart,
+            ])->assertUnprocessable()->assertJsonValidationErrors('dinar_rate');
+        }
+
+        $this->postJson('/admin-api/orders', [
+            'customer_id' => Customer::factory()->create()->id,
+            'payment_type' => 'cash',
+            'date' => '2026-09-10',
+            'sale_type' => 'retail',
+            'dinar_rate' => 0,
+            'lines' => $lines,
+        ])->assertUnprocessable()->assertJsonValidationErrors('dinar_rate');
+
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('order_items', 0);
+        $this->assertSame(120.0, $item->availablePieces());
+    }
+
+    /**
+     * @param  array{pieces?: int, packets?: int}  $invalidQuantity
+     */
+    #[DataProvider('invalidSaleQuantities')]
+    public function test_an_invalid_line_rejects_the_whole_order_and_its_preview(
+        ?string $saleType,
+        string $validUnit,
+        array $invalidQuantity,
+        string $errorField,
+    ): void {
+        $item = $this->stockedItem();
+        $sale = [
+            'customer_id' => Customer::factory()->create()->id,
+            'payment_type' => 'cash',
+            'date' => '2026-09-10',
+            'lines' => [
+                ['item_id' => $item->id, $validUnit => 1],
+                ['item_id' => $item->id, ...$invalidQuantity],
+            ],
+        ];
+        if ($saleType !== null) {
+            $sale['sale_type'] = $saleType;
+        }
+        $this->actingAs($this->superUser());
+
+        $this->postJson('/admin-api/orders/checkout', $sale)
+            ->assertUnprocessable()->assertJsonValidationErrors("lines.1.{$errorField}");
+        $this->postJson('/admin-api/orders', $sale)
+            ->assertUnprocessable()->assertJsonValidationErrors("lines.1.{$errorField}");
+
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('order_items', 0);
+        $this->assertSame(120.0, $item->availablePieces());
+    }
+
+    /**
+     * @return array<string, array{?string, string, array{pieces?: int, packets?: int}, string}>
+     */
+    public static function invalidSaleQuantities(): array
+    {
+        return [
+            'packets on a retail order' => ['retail', 'pieces', ['packets' => 1], 'packets'],
+            'pieces on a wholesale order' => ['wholesale', 'packets', ['pieces' => 1], 'pieces'],
+            'pieces with the default wholesale type' => [null, 'packets', ['pieces' => 1], 'pieces'],
+            'both units on a retail line' => ['retail', 'pieces', ['pieces' => 1, 'packets' => 1], 'packets'],
+            'both units on a wholesale line' => ['wholesale', 'packets', ['pieces' => 1, 'packets' => 1], 'pieces'],
+            'no quantity on a retail line' => ['retail', 'pieces', [], 'pieces'],
+            'no quantity on a wholesale line' => ['wholesale', 'packets', [], 'packets'],
+        ];
+    }
+
+    public function test_an_invalid_edit_preserves_the_retail_order_and_its_stock(): void
+    {
+        $first = $this->stockedItem();
+        $second = $this->stockedItem('Frames');
+        $this->actingAs($this->superUser());
+        $id = $this->postJson('/admin-api/orders', [
+            'customer_id' => Customer::factory()->create()->id,
+            'payment_type' => 'cash',
+            'date' => '2026-09-10',
+            'sale_type' => 'retail',
+            'notes' => 'Original',
+            'lines' => [
+                ['item_id' => $first->id, 'pieces' => 1],
+                ['item_id' => $second->id, 'pieces' => 3],
+            ],
+        ])->assertCreated()->json('data.id');
+
+        $edit = [
+            'date' => '2026-09-11',
+            'notes' => 'Changed',
+            'lines' => [
+                ['item_id' => $first->id, 'pieces' => 5],
+                ['item_id' => $second->id, 'packets' => 1],
+            ],
+        ];
+        $this->putJson("/admin-api/orders/{$id}", $edit)
+            ->assertUnprocessable()->assertInvalid([
+                'lines.1.packets' => __('orders.validation.retail_line_unit', ['position' => 2]),
+            ]);
+        $edit['sale_type'] = 'wholesale';
+        $edit['lines'] = [['item_id' => $first->id, 'packets' => 2]];
+        $this->putJson("/admin-api/orders/{$id}", $edit)
+            ->assertUnprocessable()->assertJsonValidationErrors('sale_type');
+
+        $this->assertDatabaseHas('orders', ['id' => $id, 'sale_type' => 'retail', 'notes' => 'Original']);
+        $this->assertDatabaseCount('order_items', 2);
+        $this->assertDatabaseHas('order_items', ['order_id' => $id, 'item_id' => $first->id, 'pieces' => 1]);
+        $this->assertDatabaseHas('order_items', ['order_id' => $id, 'item_id' => $second->id, 'pieces' => 3]);
+        $this->assertSame(119.0, $first->availablePieces());
+        $this->assertSame(117.0, $second->availablePieces());
+    }
+
     /**
      * EN: Adding an order is for super users only, as in the panel.
      * AR: إضافة أوردر بس للسوبر يوزر، مثل اللوحة.
@@ -175,6 +301,262 @@ class OrderApiTest extends SalesTestCase
         $this->actingAs($this->userWith('order.view', 'order.update'))
             ->postJson('/admin-api/orders', ['lines' => []])
             ->assertForbidden();
+    }
+
+    public function test_retail_rounds_the_piece_price_before_pricing_and_printing_the_line(): void
+    {
+        [$item, $mix] = $this->mixedPackets();
+        $sale = $this->retailSale($item, $mix);
+        $sale['dinar_rate'] = 170;
+        $sale['lines'][0]['pieces'] = 2;
+        $this->actingAs($this->superUser());
+
+        $this->postJson('/admin-api/orders/checkout', $sale)
+            ->assertOk()
+            ->assertJsonPath('items.0.piecePriceDinars', '3,500')
+            ->assertJsonPath('summary.lines.0.piecePriceDinars', '3,500')
+            ->assertJsonPath('summary.lines.0.totalDinars', 7000);
+
+        $sale['lines'][0]['pieces'] = 3;
+        $sale['payment_type'] = 'postpaid';
+        $sale['weekly_payment'] = 6.18;
+        $id = $this->postJson('/admin-api/orders', $sale)->assertCreated()->json('data.id');
+        $this->assertDatabaseHas('order_items', ['order_id' => $id, 'total_dinars' => 10500]);
+        $this->assertDatabaseHas('orders', ['id' => $id, 'total_dinars' => 10500]);
+
+        foreach (['a4', 'pos'] as $format) {
+            $this->get("/invoices/{$id}/print/{$format}")
+                ->assertSeeText(__('invoices.print.unit_price_piece'))
+                ->assertSeeText('3,500')
+                ->assertSeeText('10,500');
+        }
+    }
+
+    public function test_a_price_on_a_duplicate_retail_line_returns_422_before_preview_create_or_edit(): void
+    {
+        [$item, $mix] = $this->mixedPackets();
+        $sale = $this->retailSale($item, $mix);
+        $sale['lines'][0]['piece_price'] = null;
+        $this->actingAs($this->superUser());
+        $id = $this->postJson('/admin-api/orders', $sale)->assertCreated()->json('data.id');
+
+        $sale['lines'][] = [...$sale['lines'][0], 'piece_price' => 3];
+        $errors = ['lines.1.piece_price' => __('orders.validation.price_from_item', ['position' => 2])];
+        $this->postJson('/admin-api/orders/checkout', ['sale_type' => 'retail', 'cart' => $sale['lines']])
+            ->assertUnprocessable()->assertInvalid($errors);
+        $this->postJson('/admin-api/orders', $sale)->assertUnprocessable()->assertInvalid($errors);
+
+        $sale['lines'][1]['piece_price'] = 0;
+        $this->putJson("/admin-api/orders/{$id}", $sale)->assertUnprocessable()->assertInvalid($errors);
+
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertDatabaseCount('order_items', 1);
+        $this->assertDatabaseHas('order_items', ['order_id' => $id, 'price' => 24, 'pieces' => 1]);
+        $this->assertSame(9.0, $item->availablePiecesOfColor(null, $mix[0]['color_id']));
+    }
+
+    public function test_a_sale_returns_422_until_the_new_item_price_is_previewed_and_confirmed(): void
+    {
+        [$item, $mix] = $this->mixedPackets();
+        $sale = $this->retailSale($item, $mix);
+        $sale['dinar_rate'] = 170;
+        $this->actingAs($this->superUser());
+        $originalQuote = $this->previewQuote($sale, 3500);
+
+        $item->update(['piece_sale_price' => 3]);
+        $this->postJson('/admin-api/orders', [...$sale, 'quote_token' => $originalQuote])
+            ->assertUnprocessable()->assertJsonValidationErrors('quote_token');
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('order_items', 0);
+        $this->assertSame(10.0, $item->availablePiecesOfColor(null, $mix[0]['color_id']));
+
+        $newQuote = $this->previewQuote($sale, 5250);
+        $id = $this->postJson('/admin-api/orders', [...$sale, 'quote_token' => $newQuote])
+            ->assertCreated()->json('data.id');
+        $this->assertDatabaseHas('orders', ['id' => $id, 'total_dinars' => 5250]);
+        $this->assertDatabaseHas('order_items', ['order_id' => $id, 'piece_price_dinars' => 5250, 'pieces' => 1]);
+    }
+
+    public function test_an_edit_returns_422_if_a_new_line_changes_price_and_keeps_the_saved_lines_price(): void
+    {
+        [$item, $mix] = $this->mixedPackets();
+        $sale = $this->retailSale($item, $mix);
+        $sale['dinar_rate'] = 170;
+        $this->actingAs($this->superUser());
+        $id = $this->postJson('/admin-api/orders', $sale)->assertCreated()->json('data.id');
+        $sale['lines'][] = [...$sale['lines'][0], 'sold_color_id' => $mix[1]['color_id']];
+        $originalQuote = $this->previewQuote($sale, 7000, $id);
+
+        $item->update(['piece_sale_price' => 3]);
+        $this->putJson("/admin-api/orders/{$id}", [...$sale, 'quote_token' => $originalQuote])
+            ->assertUnprocessable()->assertJsonValidationErrors('quote_token');
+        $this->assertDatabaseCount('order_items', 1);
+        $this->assertDatabaseHas('orders', ['id' => $id, 'total_dinars' => 3500]);
+        $this->assertSame(10.0, $item->availablePiecesOfColor(null, $mix[1]['color_id']));
+
+        $newQuote = $this->previewQuote($sale, 8750, $id);
+        $this->putJson("/admin-api/orders/{$id}", [...$sale, 'quote_token' => $newQuote])->assertOk();
+        $this->assertDatabaseHas('orders', ['id' => $id, 'total_dinars' => 8750]);
+        $this->assertDatabaseHas('order_items', ['order_id' => $id, 'sold_color_id' => $mix[0]['color_id'], 'piece_price_dinars' => 3500]);
+        $this->assertDatabaseHas('order_items', ['order_id' => $id, 'sold_color_id' => $mix[1]['color_id'], 'piece_price_dinars' => 5250]);
+    }
+
+    public function test_changing_the_quoted_quantities_returns_422_even_when_the_total_is_the_same(): void
+    {
+        [$item, $mix] = $this->mixedPackets();
+        $sale = $this->retailSale($item, $mix);
+        $sale['dinar_rate'] = 170;
+        $sale['lines'][] = [...$sale['lines'][0], 'sold_color_id' => $mix[1]['color_id'], 'pieces' => 2];
+        $this->actingAs($this->superUser());
+        $quote = $this->previewQuote($sale, 10500);
+
+        $sale['lines'][0]['pieces'] = 2;
+        $sale['lines'][1]['pieces'] = 1;
+        $this->postJson('/admin-api/orders', [...$sale, 'quote_token' => $quote])
+            ->assertUnprocessable()->assertJsonValidationErrors('quote_token');
+        $this->assertDatabaseCount('orders', 0);
+    }
+
+    public function test_editing_the_item_price_affects_new_sales_and_the_saved_order_uses_its_original_price_at_the_new_rate(): void
+    {
+        [$item, $mix] = $this->mixedPackets();
+        $item->update(['sale_price' => 10.59]);
+        $sale = $this->retailSale($item, $mix);
+        $sale['dinar_rate'] = 170;
+        $sale['lines'][0]['pieces'] = 2;
+        $this->actingAs($this->superUser());
+
+        $id = $this->postJson('/admin-api/orders', $sale)->assertCreated()->json('data.id');
+        $this->assertDatabaseHas('order_items', ['order_id' => $id, 'total_dinars' => 3500]);
+
+        $this->putJson("/admin-api/items/{$item->id}", [
+            'name' => $item->name, 'pieces_per_packet' => 20, 'sale_price' => 10.59, 'piece_sale_price' => 1.21,
+        ])->assertOk();
+
+        $newId = $this->postJson('/admin-api/orders', $sale)->assertCreated()->json('data.id');
+        $this->assertDatabaseHas('order_items', ['order_id' => $newId, 'price' => 14.52, 'piece_price_dinars' => 2250, 'total_dinars' => 4500]);
+
+        $edit = $this->getJson("/admin-api/orders/{$id}/edit")->assertOk()->json('data');
+        $edit['dinar_rate'] = 150;
+        $edit['lines'][] = [...$edit['lines'][0], 'pieces' => 1, 'sold_color_id' => $mix[1]['color_id']];
+        $this->postJson('/admin-api/orders/checkout', ['order_id' => $id, ...$edit])
+            ->assertOk()
+            ->assertJsonPath('summary.lines.0.piecePriceDinars', '1,500')
+            ->assertJsonPath('summary.lines.1.piecePriceDinars', '2,000')
+            ->assertJsonPath('summary.totalDinars', 5000);
+        $this->putJson("/admin-api/orders/{$id}", $edit)->assertOk();
+        $this->assertDatabaseHas('order_items', ['order_id' => $id, 'price' => 10.59, 'piece_price_dinars' => 1500, 'total_dinars' => 3000]);
+        $this->assertDatabaseHas('order_items', ['order_id' => $id, 'price' => 14.52, 'piece_price_dinars' => 2000, 'total_dinars' => 2000]);
+        $this->assertDatabaseHas('orders', ['id' => $id, 'total_dinars' => 5000]);
+    }
+
+    public function test_a_historical_retail_total_is_kept_until_its_line_changes(): void
+    {
+        [$item, $mix] = $this->mixedPackets();
+        $sale = $this->retailSale($item, $mix);
+        $sale['dinar_rate'] = 170;
+        $sale['lines'][0]['pieces'] = 3;
+        $this->actingAs($this->superUser());
+        $id = $this->postJson('/admin-api/orders', $sale)->assertCreated()->json('data.id');
+
+        DB::table('order_items')->where('order_id', $id)->update([
+            'piece_price_dinars' => null,
+            'total_dinars' => 10250,
+            'total_price' => 6.03,
+        ]);
+        Order::findOrFail($id)->recalculateAmounts();
+
+        $this->get("/invoices/{$id}/print/pos")->assertSeeText('10,250');
+        $edit = $this->getJson("/admin-api/orders/{$id}/edit")->assertOk()->json('data');
+        $this->postJson('/admin-api/orders/checkout', ['order_id' => $id, ...$edit])
+            ->assertOk()->assertJsonPath('summary.totalDinars', 10250);
+        $this->putJson("/admin-api/orders/{$id}", [...$edit, 'notes' => 'Collected'])
+            ->assertOk();
+        $this->assertDatabaseHas('orders', ['id' => $id, 'notes' => 'Collected', 'total_dinars' => 10250]);
+        $this->assertDatabaseHas('order_items', ['order_id' => $id, 'total_dinars' => 10250, 'total_price' => 6.03]);
+
+        $edit['lines'][0]['pieces'] = 4;
+        $this->postJson('/admin-api/orders/checkout', ['order_id' => $id, ...$edit])
+            ->assertOk()
+            ->assertJsonPath('summary.lines.0.piecePriceDinars', '3,500')
+            ->assertJsonPath('summary.totalDinars', 14000);
+        $this->putJson("/admin-api/orders/{$id}", $edit)->assertOk();
+        $this->assertDatabaseHas('orders', ['id' => $id, 'total_dinars' => 14000]);
+    }
+
+    public function test_retail_colors_are_saved_separately_and_only_the_selected_color_changes(): void
+    {
+        [$item, $mix] = $this->mixedPackets();
+        [$red, $blue] = array_column($mix, 'color_id');
+        $sale = $this->retailSale($item, $mix);
+        $this->actingAs($this->superUser());
+
+        $id = $this->postJson('/admin-api/orders', $sale)->assertCreated()->json('data.id');
+
+        $this->assertDatabaseHas('order_items', ['order_id' => $id, 'sold_color_id' => $red, 'pieces' => 1]);
+        $this->assertSame(9.0, $item->availablePiecesOfColor(null, $red));
+        $this->assertSame(10.0, $item->availablePiecesOfColor(null, $blue));
+        $this->getJson("/admin-api/orders/{$id}")
+            ->assertOk()
+            ->assertJsonPath('data.lines.0.colors', [['name' => 'Red', 'pieces' => 1]]);
+        $this->get("/invoices/{$id}/print/pos")->assertOk()->assertSee('Red')->assertDontSee('Blue');
+
+        $edit = $this->getJson("/admin-api/orders/{$id}/edit")->assertOk()->json('data');
+        $this->assertSame($red, $edit['lines'][0]['sold_color_id']);
+        $edit['lines'][0]['pieces'] = 3;
+        $edit['lines'][] = [...$edit['lines'][0], 'sold_color_id' => $blue, 'pieces' => 2];
+
+        $this->putJson("/admin-api/orders/{$id}", $edit)->assertOk();
+
+        $this->assertSame(['Blue' => 8.0, 'Red' => 7.0], $item->quantitiesByColor()->pluck('remaining_pieces', 'color')->all());
+        $this->assertDatabaseHas('order_items', ['order_id' => $id, 'sold_color_id' => $blue, 'pieces' => 2]);
+    }
+
+    public function test_retail_sale_requires_a_color_from_the_selected_packet(): void
+    {
+        [$item, $mix] = $this->mixedPackets();
+        $otherColor = Color::factory()->create();
+        $sale = $this->retailSale($item, $mix);
+        $this->actingAs($this->superUser());
+
+        $sale['lines'][0]['sold_color_id'] = null;
+        $this->postJson('/admin-api/orders', $sale)->assertUnprocessable()->assertInvalid([
+            'sold_color_id' => __('orders.validation.choose_retail_color'),
+        ]);
+
+        $sale['lines'][0]['sold_color_id'] = $otherColor->id;
+        $this->postJson('/admin-api/orders', $sale)->assertUnprocessable()->assertInvalid([
+            'sold_color_id' => __('orders.validation.retail_color_not_in_packet'),
+        ]);
+
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('order_items', 0);
+    }
+
+    public function test_loose_pieces_offer_each_color_and_cannot_be_sold_as_a_full_packet(): void
+    {
+        [$item, $mix] = $this->mixedPackets(packets: 2);
+        [$red, $blue] = array_column($mix, 'color_id');
+        $sale = $this->retailSale($item, $mix);
+        $sale['lines'][0]['pieces'] = 11;
+        $this->actingAs($this->superUser())->postJson('/admin-api/orders', $sale)->assertCreated();
+
+        $this->postJson('/admin-api/orders/checkout', ['sale_type' => 'retail'])
+            ->assertOk()
+            ->assertJsonPath('items.0.packetsLeft', 0)
+            ->assertJsonPath('items.0.loosePieces', 29)
+            ->assertJsonPath('items.0.retailColors', [
+                ['id' => $red, 'name' => 'Red', 'piecesLeft' => 9],
+                ['id' => $blue, 'name' => 'Blue', 'piecesLeft' => 20],
+            ]);
+
+        $sale['lines'][0]['pieces'] = 10;
+        $this->postJson('/admin-api/orders', $sale)->assertUnprocessable()->assertJsonValidationErrors('quantity');
+
+        $sale['sale_type'] = 'wholesale';
+        $sale['lines'] = [['item_id' => $item->id, 'colors' => $mix, 'packets' => 1]];
+        $this->postJson('/admin-api/orders', $sale)->assertUnprocessable()->assertJsonValidationErrors('quantity');
+        $this->assertDatabaseCount('orders', 1);
     }
 
     /**
@@ -265,5 +647,55 @@ class OrderApiTest extends SalesTestCase
         foreach ($counts as $endpoint => [$few, $many]) {
             $this->assertSame($few, $many, $endpoint);
         }
+    }
+
+    /**
+     * @return array{Item, list<array{color_id: int, pieces: int}>}
+     */
+    private function mixedPackets(int $packets = 1): array
+    {
+        $item = Item::factory()->create(['sale_price' => 24, 'pieces_per_packet' => 20]);
+        $mix = [
+            ['color_id' => Color::factory()->create(['name' => 'Red'])->id, 'pieces' => 10],
+            ['color_id' => Color::factory()->create(['name' => 'Blue'])->id, 'pieces' => 10],
+        ];
+        $purchase = InvoiceItem::factory()->create([
+            'invoice_id' => Invoice::factory()->purchase()->confirmed()->create()->id,
+            'specific_description_id' => $item->specificDescription->id,
+            'boxes_count' => $packets,
+            'pieces_per_packet' => 20,
+            'price' => $packets * 10,
+        ]);
+        $purchase->colors()->createMany($mix);
+
+        return [$item, $mix];
+    }
+
+    /**
+     * @param  list<array{color_id: int, pieces: int}>  $mix
+     * @return array{customer_id: int, payment_type: string, date: string, sale_type: string, lines: list<array{item_id: int, colors: list<array{color_id: int, pieces: int}>, pieces: int, sold_color_id: int}>}
+     */
+    private function retailSale(Item $item, array $mix): array
+    {
+        return [
+            'customer_id' => Customer::factory()->create()->id,
+            'payment_type' => 'cash',
+            'date' => '2026-12-09',
+            'sale_type' => 'retail',
+            'lines' => [['item_id' => $item->id, 'colors' => $mix, 'pieces' => 1, 'sold_color_id' => $mix[0]['color_id']]],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $sale
+     */
+    private function previewQuote(array $sale, int $expectedDinars, ?int $orderId = null): string
+    {
+        return $this->postJson('/admin-api/orders/checkout', [
+            'order_id' => $orderId,
+            'sale_type' => $sale['sale_type'],
+            'dinar_rate' => $sale['dinar_rate'],
+            'cart' => $sale['lines'],
+        ])->assertOk()->assertJsonPath('summary.totalDinars', $expectedDinars)->json('summary.quoteToken');
     }
 }

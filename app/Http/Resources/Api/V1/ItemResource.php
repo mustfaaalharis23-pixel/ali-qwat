@@ -5,6 +5,7 @@ namespace App\Http\Resources\Api\V1;
 use App\Models\Item;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -35,7 +36,7 @@ class ItemResource extends JsonResource
             'incoming_quantity' => round((float) $this->incoming_quantity, 2),
             'is_out_of_stock' => (float) $this->available_quantity <= 0,
             'powers' => $this->powersLeft(),
-            'packet_types' => $this->packetTypesLeft(),
+            'packet_types' => array_map(fn (array $type): array => Arr::except($type, ['loose_pieces', 'pieces_by_color']), $this->packetTypesLeft()),
         ];
     }
 }
