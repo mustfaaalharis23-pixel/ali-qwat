@@ -9,6 +9,8 @@ import {
     BookmarkPlus,
     Box,
     Calculator,
+    Check,
+    ChevronDown,
     CircleAlert,
     CircleCheck,
     CircleX,
@@ -35,14 +37,15 @@ import { cn, number } from '../../lib/format';
 import { useCreateAnother, useForm, useSave } from '../../lib/form';
 import { useT } from '../../lib/i18n';
 import { CreateAnotherButton } from '../../components/CreateAnotherButton';
+import { InfoButton } from '../../components/MetricCard';
 import { QuickCreate } from '../../components/QuickCreate';
 import { useSession } from '../../lib/session';
-import { Badge, Button, Card, CardBody, CardHeader, Checkbox, ConfirmDialog, DateInput, Field, Input, Modal, PageSpinner, Textarea, toast, type Tone } from '../../components/ui';
+import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DateInput, Field, Input, Menu, Modal, PageSpinner, Textarea, toast, type Tone } from '../../components/ui';
 import { PageHeader } from '../../components/PageHeader';
 import { SearchSelect, type SearchOption } from '../../components/SearchSelect';
 import { QueryError } from '../../pages/NotFound';
 import { dinars, dollars, errorsUnder, SHOW_DINARS, Facts, FileField, toNumber, UnitInput, yuan, type EnumValue, type Fact } from './shared';
-import { EntryChoice, ExcelImport, type ImportedLine } from './ExcelImport';
+import { EntryChoice, ExcelImport, type ImportedCarton, type ImportedLine } from './ExcelImport';
 import type { InlineCreateAbilities, PageAbilities, PurchaseInvoice } from './PurchaseInvoicePage';
 
 const DOZEN = 12;
@@ -116,15 +119,31 @@ interface LineState {
     sets: string;
     pieces_per_packet: string;
     item_packet: number | null;
+    /** The packing of the line's own cartons; a line in a shared carton takes that carton's instead. */
     boxes_per_carton: string;
-    /** In a shared carton, which holds other items too, the line takes only the part of the carton its packets fill. */
-    shares_carton: boolean;
     carton_cbm: string;
+    /** The number of the shared carton the line is in, which holds other items too, or null when it has its own cartons. */
+    shared_carton_number: number | null;
     unit_cost: string;
     colors: ColorRow[];
     groups: GroupRow[];
     /** By sets, the set this line was added for: it shows under that set, and its item takes the set when it is chosen. */
     planned_set?: ColorSetOption | null;
+}
+
+/** One carton that holds several lines, written once on the invoice: the lines in it choose it by its number. */
+interface SharedCartonState {
+    key: string;
+    number: number;
+    boxes_per_carton: string;
+    carton_cbm: string;
+}
+
+/** A shared carton with what is in it: the packets of its lines, and the room left (below zero when it has too many). */
+interface FilledSharedCarton extends SharedCartonState {
+    packets: number;
+    lines: number;
+    left: number;
 }
 
 interface FormValues extends Record<string, unknown> {
@@ -138,6 +157,7 @@ interface FormValues extends Record<string, unknown> {
     exchange_rate_source_url: string | null;
     dinar_rate: string;
     cbm_price: string;
+    shared_cartons: SharedCartonState[];
     items: LineState[];
     initial_payment: string;
     images: { path: string; url: string }[];
@@ -180,8 +200,8 @@ const emptyLine = (): LineState => ({
     pieces_per_packet: '',
     item_packet: null,
     boxes_per_carton: '',
-    shares_carton: false,
     carton_cbm: '',
+    shared_carton_number: null,
     unit_cost: '',
     colors: [],
     groups: [],
@@ -190,7 +210,7 @@ const emptyLine = (): LineState => ({
 /** A line nothing was typed in yet, like the one a new invoice starts with. */
 const isEmptyLine = (line: LineState) =>
     line.id === undefined && line.source_rows === undefined && line.specific_description_id === null && line.boxes_count === '' && line.sets === ''
-    && line.pieces_per_packet === '' && line.boxes_per_carton === '' && line.carton_cbm === '' && line.unit_cost === '' && line.colors.length === 0 && line.groups.length === 0;
+    && line.pieces_per_packet === '' && line.boxes_per_carton === '' && line.carton_cbm === '' && line.shared_carton_number == null && line.unit_cost === '' && line.colors.length === 0 && line.groups.length === 0;
 
 /** By sets, a line nothing was typed in and no set was started for: it is not shown and not sent. */
 const isUntouched = (line: LineState) => isEmptyLine(line) && !line.planned_set;
@@ -221,21 +241,41 @@ function syncQuantity(line: LineState): LineState {
 }
 
 const lineTotal = (line: LineState) => Math.round(toNumber(line.boxes_count) * toNumber(line.pieces_per_packet) * toNumber(line.unit_cost) * 100) / 100;
-/** The cartons the line's packets fill, such as 0.4 of a carton, or null when they are not typed yet. */
-const filledCartonsOf = (line: LineState) => (line.boxes_count === '' || toNumber(line.boxes_per_carton) <= 0 ? null : toNumber(line.boxes_count) / toNumber(line.boxes_per_carton));
-/** The cartons the shared lines fill together, and the whole cartons they count as (a hair over a whole one is only a rounding error). */
-const sharedCartonsOf = (lines: LineState[]) => {
-    const filled = lines.filter((line) => line.shares_carton).reduce((sum, line) => sum + (filledCartonsOf(line) ?? 0), 0);
-    return { filled, counted: filled > 0 ? Math.max(1, Math.ceil(filled - 0.0001)) : 0 };
+type Packed = Pick<FormValues, 'items' | 'shared_cartons'>;
+
+/** The invoice's shared cartons with what is in each, in the order of their numbers. */
+const filledSharedCartons = ({ items, shared_cartons }: Packed): FilledSharedCarton[] =>
+    [...shared_cartons]
+        .sort((one, other) => one.number - other.number)
+        .map((carton) => {
+            const lines = items.filter((line) => line.shared_carton_number === carton.number);
+            const packets = lines.reduce((sum, line) => sum + toNumber(line.boxes_count), 0);
+            return { ...carton, packets, lines: lines.length, left: toNumber(carton.boxes_per_carton) - packets };
+        });
+const isOverfilled = (carton: FilledSharedCarton) => toNumber(carton.boxes_per_carton) > 0 && carton.left < -0.0001;
+/** The first number no shared carton of these has. */
+const freeCartonNumber = (cartons: { number: number }[]) => {
+    let free = 1;
+    while (cartons.some((carton) => carton.number === free)) free++;
+    return free;
 };
-/** The line's cartons: a partly filled carton counts as a whole one, and the empty space of the shared cartons is divided on their lines by the part each fills. */
-const cartonsOf = (line: LineState, lines: LineState[]) => {
-    const filled = filledCartonsOf(line);
-    if (filled === null || !line.shares_carton) return filled === null ? null : Math.ceil(filled);
-    const shared = sharedCartonsOf(lines);
-    return shared.filled > 0 ? (filled * shared.counted) / shared.filled : filled;
+
+/**
+ * The line's cartons, or null when they are not typed yet: a partly filled carton counts as a whole one. A line in a shared carton
+ * carries its part of it, its packets out of all the packets in it, so the lines together carry the whole carton with its empty space.
+ */
+const cartonsOf = (line: LineState, invoice: Packed) => {
+    if (line.boxes_count === '') return null;
+    if (line.shared_carton_number != null) {
+        const packets = filledSharedCartons(invoice).find((carton) => carton.number === line.shared_carton_number)?.packets ?? 0;
+        return packets > 0 ? toNumber(line.boxes_count) / packets : null;
+    }
+    return toNumber(line.boxes_per_carton) <= 0 ? null : Math.ceil(toNumber(line.boxes_count) / toNumber(line.boxes_per_carton));
 };
-const lineCbm = (line: LineState, lines: LineState[]) => (cartonsOf(line, lines) ?? 0) * toNumber(line.carton_cbm);
+const lineCbm = (line: LineState, invoice: Packed) => {
+    const carton = line.shared_carton_number == null ? line : invoice.shared_cartons.find((other) => other.number === line.shared_carton_number);
+    return (cartonsOf(line, invoice) ?? 0) * toNumber(carton?.carton_cbm);
+};
 const dinarsPerDollar = (rate: unknown) => (toNumber(rate) > 0 ? (toNumber(rate) * 1000) / 100 : null);
 
 function useFact() {
@@ -431,6 +471,176 @@ const colorsOfSet = (line: LineState, set: ColorSetOption): ColorRow[] =>
 /** The errors of a line, each message once, for a row that shows them under it. */
 const lineMessages = (errors: Record<string, string>, prefix: string) => [...new Set(Object.entries(errors).filter(([key]) => key.startsWith(`${prefix}.`)).map(([, message]) => message))];
 
+/** Where a line's packets are: in its own cartons, in one of the invoice's shared cartons, or in a new one. */
+function CartonPicker({ line, cartons, onChoose, className }: { line: LineState; cartons: FilledSharedCarton[]; onChoose: (carton: number | 'new' | null) => void; className?: string }) {
+    const t = useT();
+    const key = (name: string, replace = {}) => t(`filament/resources/purchase_invoice.shared_cartons.${name}`, replace);
+    const chosen = line.shared_carton_number ?? null;
+    const mark = (isChosen: boolean) => <Check className={cn('size-3.5 text-accent', !isChosen && 'invisible')} />;
+
+    return (
+        <Menu
+            trigger={(toggle) => (
+                <button
+                    type="button"
+                    onClick={toggle}
+                    aria-label={key('choose')}
+                    className={cn(
+                        'inline-flex h-9 items-center justify-between gap-2 rounded-lg border px-2.5 text-[13px] font-medium whitespace-nowrap',
+                        chosen === null ? 'border-line bg-surface text-muted hover:text-ink' : 'border-accent/40 bg-accent-soft text-accent',
+                        className,
+                    )}
+                >
+                    {chosen === null ? key('own') : key('name', { number: number(chosen) })}
+                    <ChevronDown className="size-3.5 shrink-0" />
+                </button>
+            )}
+            items={[
+                { label: key('own'), icon: mark(chosen === null), onSelect: () => onChoose(null) },
+                ...cartons.map((carton) => ({
+                    label: (
+                        <span className="flex flex-1 items-center justify-between gap-4">
+                            {key('name', { number: number(carton.number) })}
+                            <span className="text-xs text-muted">{isOverfilled(carton) ? key('over', { value: number(-carton.left) }) : carton.left > 0.0001 ? key('left_value', { value: number(carton.left) }) : ''}</span>
+                        </span>
+                    ),
+                    icon: mark(chosen === carton.number),
+                    onSelect: () => onChoose(carton.number),
+                })),
+                { label: '', divider: true },
+                { label: key('new'), icon: <Plus className="size-3.5" />, onSelect: () => onChoose('new') },
+            ]}
+        />
+    );
+}
+
+/**
+ * The shared cartons of the invoice, a row each: its space, the packets it holds, what is in it, and the room left. It is one carton,
+ * so packets over what it holds are shown in red with a button that adds the other carton they need. With none it is only a button.
+ */
+function SharedCartons({
+    cartons,
+    errors,
+    onChange,
+    onAdd,
+    onRemove,
+}: {
+    cartons: FilledSharedCarton[];
+    /** The message under a field of a carton, by the carton's key. */
+    errors: (key: string, field: string) => string | undefined;
+    onChange: (key: string, changes: Partial<SharedCartonState>) => void;
+    /** Adds a carton, with the packing of the given one when its packets are too many. */
+    onAdd: (like?: SharedCartonState) => void;
+    onRemove: (key: string) => void;
+}) {
+    const t = useT();
+    const key = (name: string, replace = {}) => t(`filament/resources/purchase_invoice.shared_cartons.${name}`, replace);
+    const add = (
+        <Button size="sm" icon={<Plus className="size-4" />} onClick={() => onAdd()}>
+            {key('add')}
+        </Button>
+    );
+    const info = <InfoButton title={key('title')} explanation={key('info.explanation')} example={key('info.example')} />;
+
+    if (cartons.length === 0) {
+        return (
+            <div className="flex items-center gap-1">
+                {add}
+                {info}
+            </div>
+        );
+    }
+
+    const head = 'px-2 py-2 text-start font-medium whitespace-nowrap';
+    const cell = 'px-2 py-2 align-middle whitespace-nowrap';
+
+    return (
+        <section className="overflow-hidden rounded-xl border border-line bg-surface">
+            <div className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2">
+                <p className="flex items-center gap-1.5 text-sm font-semibold">
+                    <Archive className="size-4 text-accent" />
+                    {key('title')}
+                    {info}
+                </p>
+                {add}
+            </div>
+            <div className="overflow-x-auto">
+                <table className="w-full text-sm [&>tbody+tbody]:border-t [&>tbody+tbody]:border-line">
+                    <thead>
+                        <tr className="border-b border-line bg-subtle/60 text-xs text-muted">
+                            <th className={cn(head, 'ps-3.5')}>{key('carton')}</th>
+                            <th className={head}>{key('cbm')}</th>
+                            <th className={head}>{key('holds')}</th>
+                            <th className={head}>{key('inside')}</th>
+                            <th className={head}>{key('left')}</th>
+                            <th className={cn(head, 'w-10 pe-3')} />
+                        </tr>
+                    </thead>
+                    {cartons.map((carton) => {
+                        const over = isOverfilled(carton);
+                        const messages = [carton.lines === 0 ? errors(carton.key, 'number') : undefined, errors(carton.key, 'carton_cbm'), over ? undefined : errors(carton.key, 'boxes_per_carton')].filter(Boolean);
+                        return (
+                            <tbody key={carton.key} className={cn(over && 'bg-danger-soft/40')}>
+                                <tr>
+                                    <td className={cn(cell, 'ps-3.5 font-semibold')}>{key('name', { number: number(carton.number) })}</td>
+                                    <td className={cell}>
+                                        <div className="w-20 sm:w-24">
+                                            <UnitInput value={carton.carton_cbm} invalid={Boolean(errors(carton.key, 'carton_cbm'))} onChange={(value) => onChange(carton.key, { carton_cbm: value })} />
+                                        </div>
+                                    </td>
+                                    <td className={cell}>
+                                        <div className="w-20 sm:w-24">
+                                            <UnitInput value={carton.boxes_per_carton} invalid={over || Boolean(errors(carton.key, 'boxes_per_carton'))} onChange={(value) => onChange(carton.key, { boxes_per_carton: value })} />
+                                        </div>
+                                    </td>
+                                    <td className={cn(cell, 'tabular-nums')}>{carton.lines === 0 ? <span className="text-faint">{key('empty')}</span> : key('inside_value', { packets: number(carton.packets), lines: number(carton.lines) })}</td>
+                                    <td className={cell}>
+                                        {toNumber(carton.boxes_per_carton) <= 0 ? (
+                                            <span className="text-faint">—</span>
+                                        ) : (
+                                            <span title={carton.left > 0.0001 ? key('left_hint') : undefined}>
+                                                <Badge tone={over ? 'danger' : carton.left > 0.0001 ? 'warning' : 'success'}>
+                                                    {over ? key('over', { value: number(-carton.left) }) : carton.left > 0.0001 ? number(carton.left) : key('full')}
+                                                </Badge>
+                                            </span>
+                                        )}
+                                    </td>
+                                    <td className={cn(cell, 'pe-3')}>
+                                        <Button size="sm" variant="ghost" icon={<Trash2 className="size-4" />} onClick={() => onRemove(carton.key)} aria-label={t('admin.actions.remove')} />
+                                    </td>
+                                </tr>
+                                {messages.length > 0 && (
+                                    <tr>
+                                        <td colSpan={6} className="px-3.5 pb-2.5 text-xs text-danger">
+                                            {messages.map((message) => (
+                                                <p key={message}>{message}</p>
+                                            ))}
+                                        </td>
+                                    </tr>
+                                )}
+                            </tbody>
+                        );
+                    })}
+                </table>
+            </div>
+            {cartons.filter(isOverfilled).map((carton) => (
+                <div key={carton.key} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-danger/30 bg-danger-soft/40 px-3.5 py-2.5 text-[13px] text-danger" role="alert">
+                    <span className="flex items-start gap-1.5 font-medium">
+                        <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                        {overfilledMessage(t, carton)}
+                    </span>
+                    <Button size="sm" icon={<Plus className="size-4" />} onClick={() => onAdd(carton)}>
+                        {key('add')}
+                    </Button>
+                </div>
+            ))}
+        </section>
+    );
+}
+
+const overfilledMessage = (t: ReturnType<typeof useT>, carton: FilledSharedCarton) =>
+    t('invoices.validation.shared_carton_overfilled', { number: number(carton.number), holds: number(toNumber(carton.boxes_per_carton)), packets: number(carton.packets), extra: number(-carton.left) });
+
 /**
  * A line of an invoice entered by sets, as one row of its set's table: the item, its cost, its packing and its total, with no facts
  * around them. The row's colors are its set's; a row under no set chooses its set in the row.
@@ -444,6 +654,8 @@ function SetLineRow({
     canRemove,
     scrollIntoView,
     sameItemLine,
+    sharedCartons,
+    onChooseCarton,
     onChange,
     onRemove,
     onSetKnown,
@@ -459,6 +671,8 @@ function SetLineRow({
     scrollIntoView: boolean;
     /** Another line of the invoice with this item, whose carton and cost a new row of the item starts with. */
     sameItemLine: (descriptionId: number) => LineState | undefined;
+    sharedCartons: FilledSharedCarton[];
+    onChooseCarton: (carton: number | 'new' | null) => void;
     onChange: (line: LineState) => void;
     onRemove: () => void;
     /** Tells the form which set the row's colors are, so the row shows under that set. */
@@ -468,6 +682,7 @@ function SetLineRow({
     const client = useQueryClient();
     const [groupsOpen, setGroupsOpen] = useState(false);
     const rowRef = useRef<HTMLTableRowElement>(null);
+    const sharedCarton = sharedCartons.find((carton) => carton.number === line.shared_carton_number);
     const prefix = `items.${index}`;
     const error = (name: string) => errors[`${prefix}.${name}`];
     const field = (name: string) => t(`filament/resources/invoice_item.fields.${name}`);
@@ -587,23 +802,16 @@ function SetLineRow({
                     </div>
                 </td>
                 <td className={cell}>
-                    <div className="w-20">
-                        <UnitInput value={line.boxes_per_carton} invalid={Boolean(error('boxes_per_carton'))} onChange={(value) => update({ boxes_per_carton: value })} />
-                    </div>
+                    <CartonPicker line={line} cartons={sharedCartons} onChoose={onChooseCarton} className="h-9.5 w-32" />
                 </td>
-                <td className={cn(cell, 'text-center')}>
-                    <input
-                        type="checkbox"
-                        className="size-4 rounded border-line-strong accent-[var(--color-accent)]"
-                        checked={Boolean(line.shares_carton)}
-                        aria-label={field('shares_carton')}
-                        title={t('filament/resources/purchase_invoice.shares_carton_hint')}
-                        onChange={(event) => update({ shares_carton: event.target.checked })}
-                    />
+                <td className={cell}>
+                    <div className="w-20">
+                        <UnitInput value={(sharedCarton ?? line).boxes_per_carton} disabled={sharedCarton !== undefined} invalid={Boolean(error('boxes_per_carton'))} onChange={(value) => update({ boxes_per_carton: value })} />
+                    </div>
                 </td>
                 <td className={cell}>
                     <div className="w-24">
-                        <UnitInput value={line.carton_cbm} invalid={Boolean(error('carton_cbm'))} onChange={(value) => update({ carton_cbm: value })} />
+                        <UnitInput value={(sharedCarton ?? line).carton_cbm} disabled={sharedCarton !== undefined} invalid={Boolean(error('carton_cbm'))} onChange={(value) => update({ carton_cbm: value })} />
                     </div>
                 </td>
                 {withPowers && (
@@ -674,8 +882,8 @@ function SetTable({ withSetColumn, withPowers, children }: { withSetColumn: bool
                         <th className={head}>{field('boxes_count')}</th>
                         <th className={head}>{field('sets')}</th>
                         <th className={head}>{field('pieces_per_packet')}</th>
+                        <th className={head}>{t('filament/resources/purchase_invoice.shared_cartons.carton')}</th>
                         <th className={head}>{field('boxes_per_carton')}</th>
-                        <th className={head}>{field('shares_carton')}</th>
                         <th className={head}>{field('carton_cbm')}</th>
                         {withPowers && <th className={head}>{t('filament/resources/purchase_invoice.color_entry.powers')}</th>}
                         <th className={cn(head, 'text-end')}>{t('filament/resources/purchase_invoice.fields.line_total')}</th>
@@ -697,6 +905,8 @@ function LineCard({
     canRemove,
     withPowers,
     scrollIntoView,
+    sharedCartons,
+    onChooseCarton,
     onChange,
     onRemove,
 }: {
@@ -710,6 +920,8 @@ function LineCard({
     withPowers: boolean;
     /** The line was just added: the page scrolls to it. */
     scrollIntoView: boolean;
+    sharedCartons: FilledSharedCarton[];
+    onChooseCarton: (carton: number | 'new' | null) => void;
     onChange: (line: LineState) => void;
     onRemove: () => void;
 }) {
@@ -752,11 +964,24 @@ function LineCard({
     };
 
     // The facts under the fields, following the typing, as the panel's form shows them.
-    const cartons = cartonsOf(line, values.items);
-    const cbm = lineCbm(line, values.items);
+    const inSharedCarton = line.shared_carton_number != null;
+    const cartons = cartonsOf(line, values);
+    const cbm = lineCbm(line, values);
     const quantity = toNumber(line.boxes_count) * toNumber(line.pieces_per_packet);
     const cbmPrice = values.cbm_price;
     const transport = cbm * toNumber(cbmPrice);
+    const cbmFacts: Fact[] =
+        cbm > 0
+            ? [
+                  fact('line_cbm', cbm, 'info', <Package className="size-3" />, CBM_DECIMALS),
+                  ...(cbmPrice !== ''
+                      ? [
+                            fact('transport_cost', transport, 'info', <Truck className="size-3" />),
+                            fact('transport_cost_per_piece', quantity > 0 ? transport / quantity : null, 'info', <DollarSign className="size-3" />, 4),
+                        ]
+                      : []),
+              ]
+            : [];
     const rate = toNumber(values.exchange_rate);
     const total = lineTotal(line);
     const dozenCost = toNumber(line.unit_cost) * DOZEN;
@@ -845,6 +1070,10 @@ function LineCard({
                                 </button>
                             ))}
                         </div>
+                        <div className="flex items-center gap-3 sm:ms-auto">
+                            <span className="text-[13px] font-medium">{t('filament/resources/purchase_invoice.shared_cartons.carton')}</span>
+                            <CartonPicker line={line} cartons={sharedCartons} onChoose={onChooseCarton} />
+                        </div>
                     </div>
                     <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
                         <Field label={field('boxes_count')} error={error('boxes_count')} required={!dozens}>
@@ -858,45 +1087,27 @@ function LineCard({
                                 <UnitInput id={id} value={line.pieces_per_packet} disabled={line.item_packet !== null} invalid={Boolean(error('pieces_per_packet'))} onChange={(value) => update({ pieces_per_packet: value }, true)} />
                             )}
                         </Field>
-                        <Field
-                            label={field('boxes_per_carton')}
-                            error={error('boxes_per_carton')}
-                            required
-                            hint={cartons !== null && <Facts facts={[fact(line.shares_carton ? 'shared_cartons' : 'cartons', cartons, 'info', <Archive className="size-3" />)]} />}
-                        >
-                            {(id) => <UnitInput id={id} value={line.boxes_per_carton} invalid={Boolean(error('boxes_per_carton'))} onChange={(value) => update({ boxes_per_carton: value })} />}
-                        </Field>
-                        <div className="col-span-2 self-center lg:col-span-1">
-                            <Checkbox
-                                label={field('shares_carton')}
-                                hint={t('filament/resources/purchase_invoice.shares_carton_hint')}
-                                checked={Boolean(line.shares_carton)}
-                                onChange={(checked) => update({ shares_carton: checked })}
-                            />
-                        </div>
-                        <Field
-                            label={field('carton_cbm')}
-                            error={error('carton_cbm')}
-                            required
-                            className="col-span-2 lg:col-span-1"
-                            hint={
-                                cbm > 0 && (
-                                    <Facts
-                                        facts={[
-                                            fact('line_cbm', cbm, 'info', <Package className="size-3" />, CBM_DECIMALS),
-                                            ...(cbmPrice !== ''
-                                                ? [
-                                                      fact('transport_cost', transport, 'info', <Truck className="size-3" />),
-                                                      fact('transport_cost_per_piece', quantity > 0 ? transport / quantity : null, 'info', <DollarSign className="size-3" />, 4),
-                                                  ]
-                                                : []),
-                                        ]}
-                                    />
-                                )
-                            }
-                        >
-                            {(id) => <UnitInput id={id} value={line.carton_cbm} invalid={Boolean(error('carton_cbm'))} onChange={(value) => update({ carton_cbm: value })} />}
-                        </Field>
+                        {inSharedCarton ? (
+                            cartons !== null && (
+                                <div className="col-span-2 self-end">
+                                    <Facts facts={[fact('shared_cartons', cartons, 'info', <Archive className="size-3" />), ...cbmFacts]} />
+                                </div>
+                            )
+                        ) : (
+                            <>
+                                <Field
+                                    label={field('boxes_per_carton')}
+                                    error={error('boxes_per_carton')}
+                                    required
+                                    hint={cartons !== null && <Facts facts={[fact('cartons', cartons, 'info', <Archive className="size-3" />)]} />}
+                                >
+                                    {(id) => <UnitInput id={id} value={line.boxes_per_carton} invalid={Boolean(error('boxes_per_carton'))} onChange={(value) => update({ boxes_per_carton: value })} />}
+                                </Field>
+                                <Field label={field('carton_cbm')} error={error('carton_cbm')} required className="col-span-2 lg:col-span-1" hint={cbmFacts.length > 0 && <Facts facts={cbmFacts} />}>
+                                    {(id) => <UnitInput id={id} value={line.carton_cbm} invalid={Boolean(error('carton_cbm'))} onChange={(value) => update({ carton_cbm: value })} />}
+                                </Field>
+                            </>
+                        )}
                     </div>
                 </fieldset>
 
@@ -1030,6 +1241,7 @@ function toState(invoice: PurchaseInvoice): FormValues {
         initial_payment: '',
         images: invoice.images,
         notes: invoice.notes ?? '',
+        shared_cartons: invoice.shared_cartons.map((carton) => ({ key: newKey(), number: carton.number, boxes_per_carton: text(carton.boxes_per_carton), carton_cbm: text(carton.carton_cbm) })),
         items: invoice.items.map((line) =>
             syncQuantity({
                 key: newKey(),
@@ -1042,8 +1254,8 @@ function toState(invoice: PurchaseInvoice): FormValues {
                 pieces_per_packet: text(line.pieces_per_packet),
                 item_packet: line.item?.pieces_per_packet ?? null,
                 boxes_per_carton: text(line.boxes_per_carton),
-                shares_carton: Boolean(line.shares_carton),
                 carton_cbm: text(line.carton_cbm),
+                shared_carton_number: line.shared_carton_number,
                 unit_cost: text(line.unit_cost),
                 colors: line.colors.map((color) => ({ key: newKey(), id: color.id, color_id: color.color_id, color_label: color.color, pieces: text(color.pieces) })),
                 groups: line.groups.map((group) => ({ key: newKey(), id: group.id, lens_power_id: group.lens_power_id, lens_power_label: group.lens_power, boxes_count: text(group.boxes_count) })),
@@ -1065,6 +1277,7 @@ function toPayload(values: FormValues, creating: boolean) {
         notes: values.notes || null,
         images: values.images.map((image) => image.path),
         ...(creating ? { initial_payment: values.initial_payment || null } : {}),
+        shared_cartons: values.shared_cartons.map((carton) => ({ number: carton.number, boxes_per_carton: carton.boxes_per_carton, carton_cbm: carton.carton_cbm })),
         items: values.items.map((line) => ({
             id: line.id,
             specific_description_id: line.specific_description_id,
@@ -1072,9 +1285,8 @@ function toPayload(values: FormValues, creating: boolean) {
             boxes_count: line.boxes_count,
             sets: line.sets,
             pieces_per_packet: line.pieces_per_packet,
-            boxes_per_carton: line.boxes_per_carton,
-            shares_carton: Boolean(line.shares_carton),
-            carton_cbm: line.carton_cbm,
+            shared_carton_number: line.shared_carton_number ?? null,
+            ...(line.shared_carton_number == null ? { boxes_per_carton: line.boxes_per_carton, carton_cbm: line.carton_cbm } : {}),
             unit_cost: line.unit_cost,
             colors: line.colors.map((color) => ({ id: color.id, color_id: color.color_id, pieces: color.pieces })),
             groups: withPowers ? line.groups.map((group) => ({ id: group.id, lens_power_id: group.lens_power_id, boxes_count: group.boxes_count })) : [],
@@ -1165,6 +1377,26 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
 
     const setLine = (index: number, line: LineState) => form.set('items', values.items.map((other, position) => (position === index ? line : other)));
 
+    const sharedCartons = filledSharedCartons(values);
+    /** Adds an empty shared carton with the first free number, and gives the number. */
+    const addSharedCarton = (packing?: { boxes_per_carton: string; carton_cbm: string }) => {
+        const free = freeCartonNumber(values.shared_cartons);
+        form.set('shared_cartons', [...values.shared_cartons, { key: newKey(), number: free, boxes_per_carton: packing?.boxes_per_carton ?? '', carton_cbm: packing?.carton_cbm ?? '' }]);
+        return free;
+    };
+    /** Puts a line in a shared carton, in a new one that starts with the packing typed on the line, or back in its own cartons. */
+    const chooseCarton = (index: number, carton: number | 'new' | null) => setLine(index, { ...values.items[index], shared_carton_number: carton === 'new' ? addSharedCarton(values.items[index]) : carton });
+    /** Removes a shared carton: its lines go in their own cartons of the same packing. */
+    const removeSharedCarton = (key: string) => {
+        const removed = values.shared_cartons.find((carton) => carton.key === key);
+        if (!removed) return;
+        form.set('shared_cartons', values.shared_cartons.filter((carton) => carton.key !== key));
+        form.set(
+            'items',
+            values.items.map((line) => (line.shared_carton_number === removed.number ? { ...line, shared_carton_number: null, boxes_per_carton: removed.boxes_per_carton, carton_cbm: removed.carton_cbm } : line)),
+        );
+    };
+
     const [colorEntry, setColorEntry] = useState<ColorEntry>(rememberedColorEntry);
     /** By sets, "add a set" was pressed: a box waits for the set to be chosen. */
     const [addingSet, setAddingSet] = useState(false);
@@ -1190,7 +1422,7 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
     };
 
     /** A new invoice asks first how its lines are entered, until one is chosen, something is typed, or the server reports a line. */
-    const choosingEntry = creating && !enteringByHand && values.items.every(isEmptyLine) && !Object.keys(errors).some((key) => key.startsWith('items.'));
+    const choosingEntry = creating && !enteringByHand && values.shared_cartons.length === 0 && values.items.every(isEmptyLine) && !Object.keys(errors).some((key) => key.startsWith('items.'));
 
     /** A sunglasses invoice has no powers: the lines hide them and the form sends none. */
     const withPowers = takesPowers(values.category_label);
@@ -1206,6 +1438,8 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
             canRemove={values.items.length > 1}
             withPowers={withPowers}
             scrollIntoView={line.key === scrollToKey}
+            sharedCartons={sharedCartons}
+            onChooseCarton={(carton) => chooseCarton(index, carton)}
             onChange={(next) => setLine(index, next)}
             onRemove={() => form.set('items', values.items.filter((_, position) => position !== index))}
         />
@@ -1222,6 +1456,8 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
             canRemove
             scrollIntoView={line.key === scrollToKey}
             sameItemLine={(descriptionId) => values.items.find((other) => other.key !== line.key && other.specific_description_id === descriptionId)}
+            sharedCartons={sharedCartons}
+            onChooseCarton={(carton) => chooseCarton(index, carton)}
             onChange={(next) => setLine(index, next)}
             onRemove={() => {
                 const rest = values.items.filter((_, position) => position !== index);
@@ -1263,8 +1499,19 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
         addLineFor(set, group ? group.lines[group.lines.length - 1].index : undefined);
     };
 
-    /** The lines of a reviewed Excel file go after the lines already typed, in place of an empty one the form starts with. */
-    const fillFromExcel = (imported: ImportedLine[]) => {
+    /**
+     * The lines of a reviewed Excel file go after the lines already typed, in place of an empty one the form starts with. Its shared
+     * cartons come with them, each with its number, or the first free one when the form already has a carton of that number.
+     */
+    const fillFromExcel = (imported: ImportedLine[], importedCartons: ImportedCarton[]) => {
+        const cartons = [...values.shared_cartons];
+        const numbers = new Map<number, number>();
+        for (const carton of importedCartons) {
+            const taken = cartons.some((other) => other.number === carton.number);
+            const given = taken ? freeCartonNumber([...cartons, ...importedCartons]) : carton.number;
+            numbers.set(carton.number, given);
+            cartons.push({ key: newKey(), number: given, boxes_per_carton: text(carton.boxes_per_carton), carton_cbm: text(carton.carton_cbm) });
+        }
         const lines = imported.map((line) =>
             syncQuantity({
                 ...emptyLine(),
@@ -1274,7 +1521,7 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
                 boxes_count: text(line.boxes_count),
                 pieces_per_packet: text(line.pieces_per_packet),
                 boxes_per_carton: text(line.boxes_per_carton),
-                shares_carton: Boolean(line.shares_carton),
+                shared_carton_number: line.shared_carton_number === null ? null : (numbers.get(line.shared_carton_number) ?? null),
                 carton_cbm: text(line.carton_cbm),
                 unit_cost: text(line.unit_cost),
                 colors: line.colors.map((color) => ({ key: newKey(), color_id: color.color_id, color_label: color.color_label, pieces: text(color.pieces) })),
@@ -1287,12 +1534,12 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
                 })),
             }),
         );
+        form.set('shared_cartons', cartons);
         form.set('items', [...values.items.filter((line) => !isEmptyLine(line)), ...lines]);
         toast.success(t('admin/purchases.excel.filled', { count: lines.length }));
     };
     const total = values.items.reduce((sum, line) => sum + lineTotal(line), 0);
-    const totalCbm = values.items.reduce((sum, line) => sum + lineCbm(line, values.items), 0);
-    const sharedCartons = sharedCartonsOf(values.items);
+    const totalCbm = values.items.reduce((sum, line) => sum + lineCbm(line, values), 0);
     const rate = toNumber(values.exchange_rate);
     const perDollar = dinarsPerDollar(values.dinar_rate);
     const remaining = total - paidAmount;
@@ -1324,6 +1571,11 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
                     const unresolvedLine = withPowers ? values.items.find((line) => line.groups.some((group) => group.unmatched_power)) : undefined;
                     if (unresolvedLine) {
                         toast.error(t('admin/purchases.excel.unmatched_powers', { rows: unresolvedLine.source_rows ?? '' }));
+                        return;
+                    }
+                    const overfilled = sharedCartons.find(isOverfilled);
+                    if (overfilled) {
+                        toast.error(overfilledMessage(t, overfilled));
                         return;
                     }
                     if (colorEntry === 'sets') {
@@ -1488,6 +1740,15 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
                         )}
                     </div>
                     {choosingEntry && <EntryChoice onFill={fillFromExcel} onManual={() => setEnteringByHand(true)} />}
+                    {!choosingEntry && (
+                        <SharedCartons
+                            cartons={sharedCartons}
+                            errors={(key, name) => errors[`shared_cartons.${values.shared_cartons.findIndex((carton) => carton.key === key)}.${name}`]}
+                            onChange={(key, changes) => form.set('shared_cartons', values.shared_cartons.map((carton) => (carton.key === key ? { ...carton, ...changes } : carton)))}
+                            onAdd={addSharedCarton}
+                            onRemove={removeSharedCarton}
+                        />
+                    )}
                     {!choosingEntry &&
                         (colorEntry === 'sets'
                             ? setGroups.map((group) => (
@@ -1555,13 +1816,6 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
                             </Button>
                         ))}
                 </div>
-
-                {sharedCartons.counted - sharedCartons.filled > 0.0001 && (
-                    <p className="flex items-center gap-2 rounded-lg border border-line bg-subtle/60 px-3.5 py-2.5 text-sm text-muted">
-                        <Archive className="size-4 shrink-0" />
-                        {t('filament/resources/purchase_invoice.shared_cartons_divided', { filled: number(sharedCartons.filled), cartons: number(sharedCartons.counted) })}
-                    </p>
-                )}
 
                 <Card>
                     <CardHeader title={t('filament/resources/purchase_invoice.sections.amounts')} icon={<Banknote className="size-4.5" />} />
@@ -1658,6 +1912,7 @@ export function CreatePurchaseInvoicePage() {
                       exchange_rate_source_url: data.exchange_rate_source_url,
                       dinar_rate: String(data.dinar_rate),
                       cbm_price: '',
+                      shared_cartons: [],
                       items: [emptyLine()],
                       initial_payment: '',
                       images: [],

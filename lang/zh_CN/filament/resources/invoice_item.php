@@ -21,7 +21,7 @@ return [
         'pieces_per_packet' => '每包副数',
         'boxes_per_carton' => '每箱包数',
         'cartons_count' => '箱数',
-        'shares_carton' => '混装箱',
+        'shared_carton' => '混装箱',
         'carton_cbm' => '每箱体积（CBM）',
         'cbm' => '明细行 CBM',
         'transport_cost_per_piece' => '每副运费',

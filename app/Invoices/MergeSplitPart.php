@@ -29,10 +29,11 @@ class MergeSplitPart
         $original = $this->ensureThePartCanBeMerged($part);
 
         DB::transaction(fn () => InvoiceItem::dividingSharedCartonsOnce(function () use ($part, $original): void {
-            $originalLines = $original->items()->with(['groups', 'colors'])->get();
+            $originalLines = $original->items()->with(['groups', 'colors'])->orderBy('id')->get();
+            $cartonIds = $this->moveSharedCartonsBack($part, $original);
 
-            foreach ($part->items()->with(['groups', 'colors'])->get() as $partLine) {
-                $this->moveLineBack($partLine, $original, $originalLines->first(fn (InvoiceItem $line): bool => $this->isSameLine($line, $partLine)));
+            foreach ($part->items()->with(['groups', 'colors'])->orderBy('id')->get() as $partLine) {
+                $this->moveLineBack($partLine, $original, $originalLines->first(fn (InvoiceItem $line): bool => $this->isSameLine($line, $partLine)), $cartonIds);
             }
 
             foreach ($part->payoffs()->get() as $payoff) {
@@ -48,11 +49,38 @@ class MergeSplitPart
     }
 
     /**
+     * Adds the part's shared cartons back to the original, each with its number, or with the first free number when the original
+     * has another carton of that number by now.
+     *
+     * @return array<int, int> the ID of each carton on the original, by its ID on the part.
+     */
+    protected function moveSharedCartonsBack(Invoice $part, Invoice $original): array
+    {
+        $taken = $original->sharedCartons()->pluck('number')->all();
+        $cartonIds = [];
+
+        foreach ($part->sharedCartons()->orderBy('number')->get() as $carton) {
+            $number = $carton->number;
+
+            for ($free = 1; in_array($number, $taken, true); $free++) {
+                $number = $free;
+            }
+
+            $taken[] = $number;
+            $cartonIds[$carton->id] = $original->sharedCartons()->create([...$carton->only(['boxes_per_carton', 'carton_cbm']), 'number' => $number])->id;
+        }
+
+        return $cartonIds;
+    }
+
+    /**
      * Adds the part's line back to the matching original line: its packets and its price, and the packets of each of its groups
      * to the original group of the same power. With no matching line, the part's line is added to the original as a new line
-     * with all its details, colors, and groups.
+     * with all its details, colors, and groups, in its shared carton when it is in one.
+     *
+     * @param  array<int, int>  $cartonIds  the shared cartons on the original, by their ID on the part.
      */
-    protected function moveLineBack(InvoiceItem $partLine, Invoice $original, ?InvoiceItem $originalLine): void
+    protected function moveLineBack(InvoiceItem $partLine, Invoice $original, ?InvoiceItem $originalLine, array $cartonIds): void
     {
         if ($originalLine !== null) {
             $originalLine->update([
@@ -76,7 +104,7 @@ class MergeSplitPart
             'boxes_count' => $partLine->boxes_count,
             'pieces_per_packet' => $partLine->pieces_per_packet,
             'boxes_per_carton' => $partLine->boxes_per_carton,
-            'shares_carton' => $partLine->shares_carton,
+            'shared_carton_id' => $partLine->shared_carton_id === null ? null : $cartonIds[$partLine->shared_carton_id],
             'carton_cbm' => $partLine->carton_cbm,
             'produced_at' => $partLine->produced_at,
             'price' => $partLine->price,
@@ -97,9 +125,9 @@ class MergeSplitPart
     }
 
     /**
-     * Two lines are the same line when they are of the same description, colors in a packet, and powers, packed the same way
-     * (both in a shared carton or both not),
+     * Two lines are the same line when they are of the same description, colors in a packet, and powers, packed the same way,
      * at the same unit cost, and produced on the same date, as a line and the part split off it are.
+     * A line in a shared carton is the same as no other, because it is split off whole.
      * So one item bought at two powers on two lines stays two lines.
      */
     protected function isSameLine(InvoiceItem $line, InvoiceItem $partLine): bool
@@ -109,7 +137,8 @@ class MergeSplitPart
             && $this->groupKeysOf($line) === $this->groupKeysOf($partLine)
             && $this->sameNumber($line->pieces_per_packet, $partLine->pieces_per_packet)
             && $this->sameNumber($line->boxes_per_carton, $partLine->boxes_per_carton)
-            && $line->shares_carton === $partLine->shares_carton
+            && $line->shared_carton_id === null
+            && $partLine->shared_carton_id === null
             && $this->sameNumber($line->carton_cbm, $partLine->carton_cbm)
             && $this->sameNumber($line->unit_cost, $partLine->unit_cost)
             && $line->produced_at?->toDateString() === $partLine->produced_at?->toDateString();

@@ -4,9 +4,9 @@ namespace App\Invoices;
 
 use App\Admin\ExcelTemplate;
 use App\Models\Color;
-use App\Models\InvoiceItem;
 use App\Models\Item;
 use App\Models\LensPower;
+use App\Models\SharedCarton;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -73,14 +73,22 @@ class ReadPurchaseExcel
     ];
 
     /**
-     * The column of the templates that marks a row packed in a shared carton, which holds other items too.
+     * The column of the templates that holds the number of the shared carton a row is packed in with other items.
      */
     private const string SHARED_CARTON_COLUMN = 'L';
 
     /**
-     * What a factory writes in that column, in lower case, for a row in a shared carton and for a row that is not in one.
+     * The numbers a shared carton has once for all its rows, by their column.
      */
-    private const array IN_A_SHARED_CARTON = ['1', 'yes', 'y', 'true', '是', 'نعم'];
+    private const array SHARED_CARTON_NUMBERS = [
+        'D' => 'boxes_per_carton',
+        'F' => 'carton_cbm',
+    ];
+
+    /**
+     * What the first version of that column held, in lower case: a yes, which is shared carton 1 now, or a no.
+     */
+    private const array IN_SHARED_CARTON_ONE = ['yes', 'y', 'true', '是', 'نعم'];
 
     private const array NOT_IN_A_SHARED_CARTON = ['0', 'no', 'n', 'false', '否', 'لا'];
 
@@ -102,6 +110,7 @@ class ReadPurchaseExcel
     /**
      * @return array{
      *     lines: list<array<string, mixed>>,
+     *     shared_cartons: list<array{number: int, boxes_per_carton: int|float|null, carton_cbm: int|float|null}>,
      *     issues: list<Issue>,
      *     summary: array{written: array{packets: int|float|null, cartons: int|float|null, amount: int|float|null}, read: array{items: int, rows: int, packets: int|float|null, cartons: int|float|null, pieces: int|float|null, amount: float|null}},
      * }
@@ -146,7 +155,7 @@ class ReadPurchaseExcel
             }
         }
 
-        return ['lines' => $lines, 'issues' => $issues, 'summary' => ['written' => $written, 'read' => $read]];
+        return ['lines' => $lines, 'shared_cartons' => [], 'issues' => $issues, 'summary' => ['written' => $written, 'read' => $read]];
     }
 
     /**
@@ -235,15 +244,17 @@ class ReadPurchaseExcel
         }
 
         $known = $this->known($items);
+        $sharedCartons = $this->sharedCartons($items);
         $lines = [];
         foreach ($items as $number => $item) {
-            $lines[] = $this->templateLine($item['code'], $item['cells'], $known, $number);
+            $lines[] = $this->templateLine($item['code'], $item['cells'], $known, $sharedCartons, $number);
         }
         $lines = $this->withTheSharedCartonsDivided($lines);
 
         return [
             'lines' => $lines,
-            'issues' => [],
+            'shared_cartons' => array_values($sharedCartons),
+            'issues' => $this->overfilledCartons($lines, $sharedCartons),
             'summary' => [
                 'written' => ['packets' => null, 'cartons' => null, 'amount' => null],
                 'read' => $this->summary($lines, requireEveryLine: true),
@@ -252,42 +263,100 @@ class ReadPurchaseExcel
     }
 
     /**
-     * The rows in a shared carton with its empty space divided on them, as the saved lines of the invoice carry it.
-     * When the cartons of one of them are not known, each keeps only the part it fills.
+     * The shared cartons the rows are in, by their number, each with the first capacity and the first space its rows write: the
+     * factory may write them on one row only.
+     *
+     * @param  array<int, array{code: string, cells: array<string, mixed>}>  $items
+     * @return array<int, array{number: int, boxes_per_carton: int|float|null, carton_cbm: int|float|null}>
+     */
+    private function sharedCartons(array $items): array
+    {
+        $cartons = [];
+
+        foreach ($items as ['cells' => $cells]) {
+            $number = $this->sharedCartonNumber($cells[self::SHARED_CARTON_COLUMN] ?? null);
+
+            if (! is_int($number)) {
+                continue;
+            }
+
+            $cartons[$number] ??= ['number' => $number, 'boxes_per_carton' => null, 'carton_cbm' => null];
+
+            foreach (self::SHARED_CARTON_NUMBERS as $column => $field) {
+                $value = $this->number($cells[$column] ?? null);
+                $cartons[$number][$field] ??= $value > 0 ? $value : null;
+            }
+        }
+
+        ksort($cartons);
+
+        return $cartons;
+    }
+
+    /**
+     * The number of the shared carton a row is in: null for a row that is not in one, and false for a mark that is not understood.
+     * A "yes", from the first version of the column, is carton 1.
+     */
+    private function sharedCartonNumber(mixed $mark): int|false|null
+    {
+        $text = mb_strtolower($this->text($mark) ?? '');
+        $number = $this->number($text);
+
+        return match (true) {
+            $text === '' || in_array($text, self::NOT_IN_A_SHARED_CARTON, true) => null,
+            in_array($text, self::IN_SHARED_CARTON_ONE, true) => 1,
+            is_int($number) && $number > 0 && $number <= SharedCarton::MAX_NUMBER => $number,
+            default => false,
+        };
+    }
+
+    /**
+     * The rows of each shared carton with the carton divided on them by their packets, its empty space too, as the saved lines of the
+     * invoice carry it. When the packets of one of its rows are not known, each keeps only the part it fills.
      *
      * @param  list<array<string, mixed>>  $lines
      * @return list<array<string, mixed>>
      */
     private function withTheSharedCartonsDivided(array $lines): array
     {
-        $shared = collect($lines)->where('shares_carton', true);
+        $rowsByCarton = collect($lines)->whereNotNull('shared_carton_number')->groupBy('shared_carton_number');
 
-        if ($shared->isEmpty() || $shared->contains(fn (array $line): bool => $line['cartons'] === null)) {
-            return $lines;
-        }
+        return array_map(function (array $line) use ($rowsByCarton): array {
+            $packets = $rowsByCarton->get($line['shared_carton_number'] ?? 0)?->pluck('packets');
 
-        $scale = InvoiceItem::sharedCartonsScale((float) $shared->sum('cartons'));
-
-        return array_map(fn (array $line): array => $line['shares_carton']
-            ? [...$line, 'cartons' => $this->tidy(round($line['cartons'] * $scale, 6))]
-            : $line, $lines);
+            return $packets === null || $packets->containsStrict(null)
+                ? $line
+                : [...$line, 'cartons' => $this->tidy(round($line['packets'] / $packets->sum(), 6))];
+        }, $lines);
     }
 
     /**
-     * Whether the row is marked as packed in a shared carton. An empty cell is not, and a mark that is not understood
-     * is reported and read as not shared.
+     * A warning for each shared carton whose rows have more packets than it holds: it is one carton, so the packets over that go in
+     * another one before the invoice is saved.
      *
-     * @param  list<Issue>  $issues
+     * @param  list<array<string, mixed>>  $lines
+     * @param  array<int, array{number: int, boxes_per_carton: int|float|null, carton_cbm: int|float|null}>  $sharedCartons
+     * @return list<Issue>
      */
-    private function sharesCarton(mixed $mark, array &$issues, int $row): bool
+    private function overfilledCartons(array $lines, array $sharedCartons): array
     {
-        $text = mb_strtolower($this->text($mark) ?? '');
+        $issues = [];
 
-        if ($text !== '' && ! in_array($text, [...self::IN_A_SHARED_CARTON, ...self::NOT_IN_A_SHARED_CARTON], true)) {
-            $issues[] = $this->issue('shared_carton_not_understood', self::ERROR, ['text' => $text], $row);
+        foreach ($sharedCartons as $number => $carton) {
+            $packets = collect($lines)->where('shared_carton_number', $number)->sum('packets');
+            $holds = $carton['boxes_per_carton'];
+
+            if ($holds !== null && $packets > $holds) {
+                $issues[] = $this->issue('shared_carton_overfilled', self::WARNING, [
+                    'number' => $number,
+                    'holds' => $holds,
+                    'packets' => $packets,
+                    'extra' => $this->tidy($packets - $holds),
+                ]);
+            }
         }
 
-        return in_array($text, self::IN_A_SHARED_CARTON, true);
+        return $issues;
     }
 
     /**
@@ -304,27 +373,35 @@ class ReadPurchaseExcel
     /**
      * @param  array<string, mixed>  $row
      * @param  array{items: Collection<string, EloquentCollection<int, Item>>, colors: Collection<string, Color>, powers: EloquentCollection<int, LensPower>}  $known
+     * @param  array<int, array{number: int, boxes_per_carton: int|float|null, carton_cbm: int|float|null}>  $sharedCartons
      * @return array<string, mixed>
      */
-    private function templateLine(string $code, array $row, array $known, int $number): array
+    private function templateLine(string $code, array $row, array $known, array $sharedCartons, int $number): array
     {
         $issues = [];
         $missing = [];
         $invalid = [];
+        $differing = [];
         $values = [];
+        $sharedCartonNumber = $this->sharedCartonNumber($row[self::SHARED_CARTON_COLUMN] ?? null);
+        $sharedCarton = $sharedCartons[$sharedCartonNumber] ?? null;
         foreach (self::TEMPLATE_NUMBERS as $column => $field) {
             $raw = $row[$column] ?? null;
             $value = $this->number($raw);
             $valid = $value !== null && ($field === 'price' ? $value >= 0 : $value > 0)
                 && (! in_array($field, ['packets', 'pieces_per_packet'], true) || is_int($value));
 
-            if ($raw === null) {
+            $ofTheCarton = isset(self::SHARED_CARTON_NUMBERS[$column]) ? ($sharedCarton[$field] ?? null) : null;
+
+            if ($raw === null && $ofTheCarton === null) {
                 $missing[] = $field;
-            } elseif (! $valid) {
+            } elseif ($raw !== null && ! $valid) {
                 $invalid[] = $field;
+            } elseif ($valid && $ofTheCarton !== null && $value != $ofTheCarton) {
+                $differing[] = $field;
             }
 
-            $values[$field] = $valid ? $value : null;
+            $values[$field] = $ofTheCarton ?? ($valid ? $value : null);
         }
 
         if ($code === '') {
@@ -336,15 +413,20 @@ class ReadPurchaseExcel
         if ($invalid !== []) {
             $issues[] = $this->issue('invalid_numbers', self::ERROR, ['fields' => $invalid], $number);
         }
+        if ($differing !== []) {
+            $issues[] = $this->issue('shared_carton_differs', self::WARNING, ['fields' => $differing, 'number' => $sharedCartonNumber], $number);
+        }
+        if ($sharedCartonNumber === false) {
+            $issues[] = $this->issue('shared_carton_not_understood', self::ERROR, ['text' => $this->text($row[self::SHARED_CARTON_COLUMN])], $number);
+        }
 
         $packets = $values['packets'];
         $packet = $values['pieces_per_packet'];
         $boxesPerCarton = $values['boxes_per_carton'];
         $price = $values['price'];
-        $sharesCarton = $this->sharesCarton($row[self::SHARED_CARTON_COLUMN] ?? null, $issues, $number);
         $cartons = match (true) {
             $packets === null || $boxesPerCarton === null => null,
-            $sharesCarton => round($packets / $boxesPerCarton, 6),
+            $sharedCarton !== null => round($packets / $boxesPerCarton, 6),
             default => ceil($packets / $boxesPerCarton),
         };
         $pieces = $packets !== null && $packet !== null ? $packets * $packet : null;
@@ -360,7 +442,7 @@ class ReadPurchaseExcel
             }
 
             $written = $this->number($row[$column]);
-            $mayBeAPart = $field === 'amount' || ($field === 'cartons' && $sharesCarton);
+            $mayBeAPart = $field === 'amount' || ($field === 'cartons' && $sharedCarton !== null);
 
             if ($written === null || $written < 0 || (! $mayBeAPart && ! is_int($written))) {
                 $issues[] = $this->issue('invalid_numbers', self::WARNING, ['fields' => [$field]], $number);
@@ -381,7 +463,7 @@ class ReadPurchaseExcel
             'packets' => $packets,
             'pieces_per_packet' => $packet,
             'boxes_per_carton' => $boxesPerCarton,
-            'shares_carton' => $sharesCarton,
+            'shared_carton_number' => $sharedCarton['number'] ?? null,
             'cartons' => $cartons === null ? null : $this->tidy($cartons),
             'carton_cbm' => $values['carton_cbm'],
             'unit_cost' => $price,
@@ -552,7 +634,7 @@ class ReadPurchaseExcel
             'packets' => $packetsKnown ? $this->tidy($packets) : null,
             'pieces_per_packet' => $packet,
             'boxes_per_carton' => $boxesPerCarton,
-            'shares_carton' => false,
+            'shared_carton_number' => null,
             'cartons' => $cartons,
             'carton_cbm' => null,
             'unit_cost' => $unitCost,

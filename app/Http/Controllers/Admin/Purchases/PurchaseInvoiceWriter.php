@@ -10,6 +10,7 @@ use App\Models\InvoiceItem;
 use App\Models\InvoiceItemColor;
 use App\Models\InvoiceItemGroup;
 use App\Models\Payoff;
+use App\Models\SharedCarton;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
@@ -45,7 +46,7 @@ class PurchaseInvoiceWriter
                 ...$request->exchangeRateForCreation(),
             ]);
 
-            InvoiceItem::dividingSharedCartonsOnce(fn () => $this->saveLines($request, $invoice, $data['items']));
+            $this->saveSharedCartonsAndLines($request, $invoice, $data);
             $invoice->refresh()->recalculateAmounts();
 
             (new ConfirmPurchaseInvoice)->handleOnCreation($invoice);
@@ -89,10 +90,33 @@ class PurchaseInvoiceWriter
 
             $invoice->save();
 
-            InvoiceItem::dividingSharedCartonsOnce(fn () => $this->saveLines($request, $invoice, $data['items']));
+            $this->saveSharedCartonsAndLines($request, $invoice, $data);
             $invoice->refresh()->recalculateAmounts();
 
             return $invoice->refresh();
+        });
+    }
+
+    /**
+     * The sent shared cartons are kept, changed, or added by their number, then the lines are saved in them, and then the shared cartons
+     * that are no longer sent are removed. The cartons are divided on their lines once, after all of it.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function saveSharedCartonsAndLines(PurchaseInvoiceRequest $request, Invoice $invoice, array $data): void
+    {
+        InvoiceItem::dividingSharedCartonsOnce(function () use ($request, $invoice, $data): void {
+            $cartonIds = [];
+
+            foreach ($data['shared_cartons'] ?? [] as $carton) {
+                $cartonIds[(int) $carton['number']] = $invoice->sharedCartons()->updateOrCreate(
+                    ['number' => (int) $carton['number']],
+                    ['boxes_per_carton' => $carton['boxes_per_carton'], 'carton_cbm' => $carton['carton_cbm']],
+                )->id;
+            }
+
+            $this->saveLines($request, $invoice, $data['items'], $cartonIds);
+            $invoice->sharedCartons()->whereKeyNot($cartonIds)->get()->each(fn (SharedCarton $carton) => $carton->delete());
         });
     }
 
@@ -101,8 +125,9 @@ class PurchaseInvoiceWriter
      * total price (its pieces × the unit cost), and then its groups and colors.
      *
      * @param  array<int, array<string, mixed>>  $lines
+     * @param  array<int, int>  $cartonIds  the invoice's shared cartons, by their number.
      */
-    private function saveLines(PurchaseInvoiceRequest $request, Invoice $invoice, array $lines): void
+    private function saveLines(PurchaseInvoiceRequest $request, Invoice $invoice, array $lines, array $cartonIds): void
     {
         $existing = $invoice->items()->get()->keyBy('id');
         $kept = collect($lines)->pluck('id')->filter()->map(fn (mixed $id): int => (int) $id)->all();
@@ -110,7 +135,7 @@ class PurchaseInvoiceWriter
         $existing->except($kept)->each(fn (InvoiceItem $line) => $this->onLine('items', fn () => $line->delete()));
 
         foreach (array_values($lines) as $index => $data) {
-            $this->onLine("items.{$index}", function () use ($request, $invoice, $existing, $data): void {
+            $this->onLine("items.{$index}", function () use ($request, $invoice, $existing, $data, $cartonIds): void {
                 $line = $existing->get((int) ($data['id'] ?? 0)) ?? new InvoiceItem(['invoice_id' => $invoice->id]);
                 $packets = $request->packetsOf($data);
                 $piecesPerPacket = $request->piecesPerPacketOf($data);
@@ -119,9 +144,9 @@ class PurchaseInvoiceWriter
                     'specific_description_id' => $data['specific_description_id'],
                     'boxes_count' => $packets,
                     'pieces_per_packet' => $piecesPerPacket,
-                    'boxes_per_carton' => $data['boxes_per_carton'],
-                    'carton_cbm' => $data['carton_cbm'],
-                    'shares_carton' => (bool) ($data['shares_carton'] ?? false),
+                    'boxes_per_carton' => $data['boxes_per_carton'] ?? null,
+                    'carton_cbm' => $data['carton_cbm'] ?? null,
+                    'shared_carton_id' => $cartonIds[(int) ($data['shared_carton_number'] ?? 0)] ?? null,
                     'unit_cost' => (float) $data['unit_cost'],
                     'price' => $request->lineTotal($data),
                 ])->save();

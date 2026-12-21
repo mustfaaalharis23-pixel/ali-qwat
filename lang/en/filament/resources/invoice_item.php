@@ -21,7 +21,7 @@ return [
         'pieces_per_packet' => 'Packet size',
         'boxes_per_carton' => 'Packets per carton',
         'cartons_count' => 'Number of cartons',
-        'shares_carton' => 'Shared carton',
+        'shared_carton' => 'Shared carton',
         'carton_cbm' => 'Carton volume (CBM)',
         'cbm' => 'Line CBM',
         'transport_cost_per_piece' => 'Transport per piece',

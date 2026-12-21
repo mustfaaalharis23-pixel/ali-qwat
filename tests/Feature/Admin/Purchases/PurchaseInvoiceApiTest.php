@@ -22,6 +22,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 use Mockery\MockInterface;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Writer\XLSX\Writer;
@@ -361,176 +362,307 @@ class PurchaseInvoiceApiTest extends TestCase
     }
 
     /**
-     * EN: Lines in a shared carton are saved with the part of the carton each fills: 10 and 15 packets of a carton that holds 25
-     *     are 0.4 and 0.6 of a carton, and a third line of 5 packets that is not shared is 1 whole carton. The invoice is
-     *     2 cartons of 0.1 CBM (0.2 CBM), and its page says which lines share a carton.
-     * AR: بنود الكارتونة المشتركة تنحفظ بحصة كل بند من الكارتونة: 10 و15 باكيت من كارتونة تشيل 25 هي 0.4 و0.6 كارتونة،
-     *     وبند ثالث 5 باكيتات مو مشترك هو كارتونة كاملة. الفاتورة كارتونتين حجم الوحدة 0.1 CBM (يعني 0.2 CBM)،
-     *     وصفحتها تگول ياهي البنود بكارتونة مشتركة.
+     * EN: The shared cartons are written once on the invoice and the lines choose one by its number, without a packing of their own:
+     *     carton 1 (0.1 CBM, holds 20) has 8 and 12 packets, carton 2 (0.08 CBM, holds 25) has 15, and a fourth line of 5 packets is
+     *     in its own carton of 0.1 CBM. The lines are 0.4, 0.6, 1, and 1 cartons, the invoice is 0.28 CBM, and its page says what is in each
+     *     shared carton and what is left of it: carton 1 is full, and carton 2 has room for 10 packets.
+     * AR: الكراتين المشتركة تنكتب مرة وحدة بالفاتورة والبنود تختار وحدة برقمها، بلا تعبئة خاصة بيها: كارتونة 1 (0.1 CBM، تشيل 20)
+     *     بيها 8 و12 باكيت، وكارتونة 2 (0.08 CBM، تشيل 25) بيها 15، وبند رابع 5 باكيتات بكارتونته هو حجمها 0.1 CBM.
+     *     البنود تطلع 0.4 و0.6 و1 و1 كارتونة، والفاتورة 0.28 CBM، وصفحتها تگول شنو بكل كارتونة مشتركة وشگد باقي بيها:
+     *     كارتونة 1 مليانة، وكارتونة 2 بعدها تشيل 10 باكيتات.
      */
-    public function test_shared_carton_lines_are_saved_with_their_part_of_the_carton(): void
+    public function test_the_shared_cartons_are_saved_and_the_lines_choose_one(): void
     {
         $this->bankAnswers(7);
         $this->actingAs($this->userWith('invoice.view', 'invoice.create'));
         $this->getJson('/admin-api/purchase-invoices/create');
 
-        $id = $this->postJson('/admin-api/purchase-invoices', $this->payload(invoice: ['items' => [
-            $this->lineOfACartonOf25(packets: 10, sharesCarton: true),
-            $this->lineOfACartonOf25(packets: 15, sharesCarton: true),
-            $this->lineOfACartonOf25(packets: 5, sharesCarton: false),
-        ]]))->assertCreated()->json('data.id');
+        $id = $this->postJson('/admin-api/purchase-invoices', $this->payload(invoice: [
+            'shared_cartons' => [
+                ['number' => 1, 'boxes_per_carton' => 20, 'carton_cbm' => 0.1],
+                ['number' => 2, 'boxes_per_carton' => 25, 'carton_cbm' => 0.08],
+            ],
+            'items' => [
+                $this->lineInSharedCarton(1, packets: 8),
+                $this->lineInSharedCarton(1, packets: 12),
+                $this->lineInSharedCarton(2, packets: 15),
+                $this->lineInItsOwnCarton(packets: 5),
+            ],
+        ]))->assertCreated()->json('data.id');
 
         $lines = InvoiceItem::query()->where('invoice_id', $id)->orderBy('id')->get();
-        $this->assertEqualsWithDelta([0.4, 0.6, 1], $lines->pluck('cartons_count')->all(), 0.000001);
-        $this->assertEqualsWithDelta(0.2, Invoice::query()->findOrFail($id)->cbm, 0.000001);
+        $this->assertEqualsWithDelta([0.4, 0.6, 1, 1], $lines->pluck('cartons_count')->all(), 0.000001);
+        $this->assertEqualsWithDelta(0.28, Invoice::query()->findOrFail($id)->cbm, 0.000001);
 
-        $shown = collect($this->getJson("/admin-api/purchase-invoices/{$id}")->assertOk()->json('data.items'))->sortBy('id')->values();
-        $this->assertSame([true, true, false], $shown->pluck('shares_carton')->all());
+        $page = $this->getJson("/admin-api/purchase-invoices/{$id}")->assertOk()->json('data');
+        $this->assertSame([1, 1, 2, null], collect($page['items'])->sortBy('id')->pluck('shared_carton_number')->all());
+        $this->assertEquals([
+            ['number' => 1, 'boxes_per_carton' => 20, 'carton_cbm' => 0.1, 'packets' => 20, 'packets_left' => 0, 'lines_count' => 2],
+            ['number' => 2, 'boxes_per_carton' => 25, 'carton_cbm' => 0.08, 'packets' => 15, 'packets_left' => 10, 'lines_count' => 1],
+        ], $page['shared_cartons']);
     }
 
     /**
-     * EN: Shared lines that do not fill a whole carton are saved, and the empty space is divided on them: 10 and 10 packets of a carton
-     *     that holds 25 fill 0.8 of it, so each is saved as half a carton, and the invoice is 1 carton of 0.1 CBM.
-     * AR: البنود المشتركة اللي ما تملي كارتونة كاملة تنحفظ، والفراغ يتوزع عليهن: 10 و10 باكيتات من كارتونة تشيل 25 يملن 0.8 منها،
-     *     فكل بند ينحفظ نص كارتونة، والفاتورة كارتونة وحدة حجمها 0.1 CBM.
+     * EN: What is wrong with the shared cartons is refused on its own field, and nothing is saved: a line that chooses a carton the
+     *     invoice does not have, a shared carton with no line in it, one without its capacity or its space, and a number written twice.
+     * AR: الغلط بالكراتين المشتركة ينرفض على خانته، وما ينحفظ شي: بند يختار كارتونة ما موجودة بالفاتورة، وكارتونة مشتركة ما بيها ولا بند،
+     *     ووحدة بلا تعبئة أو بلا حجم، ورقم مكتوب مرتين.
      */
-    public function test_shared_carton_lines_that_leave_empty_space_are_saved_with_it_divided(): void
+    public function test_wrong_shared_cartons_are_refused(): void
     {
         $this->bankAnswers(7);
         $this->actingAs($this->userWith('invoice.view', 'invoice.create'));
         $this->getJson('/admin-api/purchase-invoices/create');
+        $good = ['number' => 1, 'boxes_per_carton' => 20, 'carton_cbm' => 0.1];
+        $send = fn (array $cartons, int $chosen = 1) => $this->postJson('/admin-api/purchase-invoices', $this->payload(invoice: [
+            'shared_cartons' => $cartons,
+            'items' => [$this->lineInSharedCarton($chosen, packets: 8)],
+        ]));
 
-        $id = $this->postJson('/admin-api/purchase-invoices', $this->payload(invoice: ['items' => [
-            $this->lineOfACartonOf25(packets: 10, sharesCarton: true),
-            $this->lineOfACartonOf25(packets: 10, sharesCarton: true),
-        ]]))->assertCreated()->json('data.id');
+        $send([$good], chosen: 3)->assertJsonValidationErrors('items.0.shared_carton_number');
+        $send([$good, [...$good, 'number' => 2]])->assertJsonValidationErrors('shared_cartons.1.number');
+        $send([[...$good, 'boxes_per_carton' => null]])->assertJsonValidationErrors('shared_cartons.0.boxes_per_carton');
+        $send([[...$good, 'carton_cbm' => 0]])->assertJsonValidationErrors('shared_cartons.0.carton_cbm');
+        $send([$good, $good])->assertJsonValidationErrors('shared_cartons.1.number');
 
-        $lines = InvoiceItem::query()->where('invoice_id', $id)->get();
-        $this->assertEqualsWithDelta([0.5, 0.5], $lines->pluck('cartons_count')->all(), 0.000001);
-        $this->assertEqualsWithDelta(0.1, Invoice::query()->findOrFail($id)->cbm, 0.000001);
+        $this->assertSame(0, Invoice::query()->count());
     }
 
     /**
-     * EN: Editing divides the shared carton again: given two shared lines of 10 and 15 packets that fill one carton of 25, taking the second
-     *     out of the shared carton is saved, and each line then carries a whole carton, 2 cartons of 0.1 CBM in all.
-     * AR: التعديل يوزع الكارتونة المشتركة من جديد: بندين مشتركين 10 و15 باكيت يملن كارتونة وحدة تشيل 25، إذا انشال الثاني من الكارتونة
-     *     المشتركة ينحفظ التعديل، وكل بند يتحمل كارتونة كاملة، يعني كارتونتين حجم الوحدة 0.1 CBM.
+     * EN: A shared carton cannot have more packets than it holds: 12 and 13 packets in carton 1, which holds 20, are refused with a message
+     *     that says it holds 20, has 25, and the 5 extra need another shared carton. With those 5 in a new carton 2, the invoice is saved.
+     * AR: الكارتونة المشتركة ما يصير بيها باكيتات أكثر من اللي تشيله: 12 و13 باكيت بكارتونة 1 اللي تشيل 20 ينرفضن برسالة
+     *     تگول إنها تشيل 20 وبيها 25، والـ 5 الزايدة تحتاج كارتونة مشتركة ثانية. وإذا انحطت الـ 5 بكارتونة 2 جديدة، تنحفظ الفاتورة.
      */
-    public function test_editing_divides_the_shared_carton_again(): void
+    public function test_packets_over_what_a_shared_carton_holds_need_another_carton(): void
+    {
+        $this->bankAnswers(7);
+        $this->actingAs($this->userWith('invoice.view', 'invoice.create'));
+        $this->getJson('/admin-api/purchase-invoices/create');
+        $one = ['number' => 1, 'boxes_per_carton' => 20, 'carton_cbm' => 0.1];
+
+        $this->postJson('/admin-api/purchase-invoices', $this->payload(invoice: [
+            'shared_cartons' => [$one],
+            'items' => [$this->lineInSharedCarton(1, packets: 12), $this->lineInSharedCarton(1, packets: 13)],
+        ]))->assertJsonValidationErrors(['shared_cartons.0.boxes_per_carton' => __('invoices.validation.shared_carton_overfilled', [
+            'number' => 1, 'holds' => 20, 'packets' => 25, 'extra' => 5,
+        ])]);
+        $this->assertSame(0, Invoice::query()->count());
+
+        $this->postJson('/admin-api/purchase-invoices', $this->payload(invoice: [
+            'shared_cartons' => [$one, [...$one, 'number' => 2]],
+            'items' => [$this->lineInSharedCarton(1, packets: 12), $this->lineInSharedCarton(1, packets: 8), $this->lineInSharedCarton(2, packets: 5)],
+        ]))->assertCreated();
+        $this->assertEqualsWithDelta(0.2, Invoice::query()->sole()->cbm, 0.000001);
+    }
+
+    /**
+     * EN: Editing changes the shared cartons with the lines: given two lines of 10 and 15 packets in carton 1 (0.1 CBM, holds 25), the
+     *     edit makes carton 1 0.2 CBM, adds carton 2 (0.08 CBM, holds 20), and moves the second line to it. Each line then carries
+     *     a whole carton, 0.28 CBM in all. A second edit takes the shared cartons away, with the lines in their own cartons of 0.1 CBM.
+     * AR: التعديل يغيّر الكراتين المشتركة ويا البنود: بندين 10 و15 باكيت بكارتونة 1 (0.1 CBM، تشيل 25)، التعديل يسوي حجم كارتونة 1
+     *     0.2 CBM، ويضيف كارتونة 2 (0.08 CBM، تشيل 20)، وينقل البند الثاني إلها. فكل بند يتحمل كارتونة كاملة، والمجموع 0.28 CBM.
+     *     وتعديل ثاني يشيل الكراتين المشتركة، والبنود تصير بكراتينها هي حجم الوحدة 0.1 CBM.
+     */
+    public function test_editing_changes_the_shared_cartons_and_their_lines(): void
     {
         $invoice = Invoice::factory()->purchase()->create(['exchange_rate' => 7, 'dinar_rate' => 170, 'invoice_category_id' => InvoiceCategory::factory()]);
+        $carton = $invoice->sharedCartons()->create(['number' => 1, 'boxes_per_carton' => 25, 'carton_cbm' => 0.1]);
         foreach ([10, 15] as $packets) {
-            InvoiceItem::factory()->create(['invoice_id' => $invoice->id, 'boxes_count' => $packets, 'pieces_per_packet' => 24, 'boxes_per_carton' => 25, 'carton_cbm' => 0.1, 'unit_cost' => 2, 'price' => $packets * 48, 'shares_carton' => true]);
+            InvoiceItem::factory()->create(['invoice_id' => $invoice->id, 'boxes_count' => $packets, 'pieces_per_packet' => 24, 'unit_cost' => 2, 'price' => $packets * 48, 'shared_carton_id' => $carton->id]);
         }
         $this->actingAs($this->userWith('invoice.view', 'invoice.update'));
 
         $form = $this->getJson("/admin-api/purchase-invoices/{$invoice->id}")->assertOk()->json('data');
         [$first, $second] = collect($form['items'])->sortBy('id')->values()->all();
-
-        $this->putJson("/admin-api/purchase-invoices/{$invoice->id}", [
+        $save = fn (array $cartons, array $lines) => $this->putJson("/admin-api/purchase-invoices/{$invoice->id}", [
             ...collect($form)->only(['supplier_id', 'invoice_category_id', 'date', 'exchange_rate', 'dinar_rate', 'cbm_price', 'notes'])->all(),
-            'items' => [$first, [...$second, 'shares_carton' => false]],
+            'shared_cartons' => $cartons,
+            'items' => $lines,
         ])->assertOk();
 
-        $lines = $invoice->items()->orderBy('id')->get();
-        $this->assertSame([true, false], $lines->pluck('shares_carton')->all());
-        $this->assertEqualsWithDelta([1, 1], $lines->pluck('cartons_count')->all(), 0.000001);
+        $save([
+            ['number' => 1, 'boxes_per_carton' => 25, 'carton_cbm' => 0.2],
+            ['number' => 2, 'boxes_per_carton' => 20, 'carton_cbm' => 0.08],
+        ], [$first, [...$second, 'shared_carton_number' => 2]]);
+
+        $this->assertSame([1, 2], $invoice->sharedCartons()->orderBy('number')->pluck('number')->all());
+        $this->assertEqualsWithDelta([1, 1], $invoice->items()->orderBy('id')->pluck('cartons_count')->all(), 0.000001);
+        $this->assertEqualsWithDelta(0.28, $invoice->fresh()->cbm, 0.000001);
+
+        $own = ['shared_carton_number' => null, 'boxes_per_carton' => 25, 'carton_cbm' => 0.1];
+        $save([], [[...$first, ...$own], [...$second, ...$own]]);
+
+        $this->assertSame(0, $invoice->sharedCartons()->count());
+        $this->assertSame([null, null], $invoice->items()->pluck('shared_carton_id')->all());
         $this->assertEqualsWithDelta(0.2, $invoice->fresh()->cbm, 0.000001);
     }
 
     /**
-     * EN: A line of a new item packed 25 packets of 24 pieces a carton of 0.1 CBM, at 2 yuan a piece, in a shared carton or not.
-     * AR: بند لمادة جديدة تعبئتها 25 باكيت × 24 قطعة بكارتونة حجمها 0.1 CBM، بـ 2 يوان للقطعة، بكارتونة مشتركة أو لا.
+     * EN: A line of a new item in the shared carton of the given number: packets of 24 pieces at 2 yuan a piece, with no packing of its own.
+     * AR: بند لمادة جديدة بالكارتونة المشتركة بالرقم المحدد: باكيتات 24 قطعة بـ 2 يوان للقطعة، بلا تعبئة خاصة بيه.
      *
      * @return array<string, mixed>
      */
-    private function lineOfACartonOf25(int $packets, bool $sharesCarton): array
+    private function lineInSharedCarton(int $number, int $packets): array
     {
         return [
             'specific_description_id' => Item::factory()->create()->specificDescription->id,
             'entry_unit' => 'packets',
             'boxes_count' => $packets,
             'pieces_per_packet' => 24,
-            'boxes_per_carton' => 25,
-            'carton_cbm' => 0.1,
             'unit_cost' => 2,
-            'shares_carton' => $sharesCarton,
+            'shared_carton_number' => $number,
             'colors' => [],
             'groups' => [],
         ];
     }
 
     /**
-     * EN: The factory workbook marks the rows packed in a shared carton in its "Shared carton" column: 10 and 15 packets of a carton
-     *     that holds 25 are read as shared lines of 0.4 and 0.6 of a carton, 1 carton in all, and the cartons the factory wrote
-     *     for them (0.4 and 0.6) are accepted. A row without the mark is not shared.
-     * AR: قالب المعمل يأشّر السطور المعبّاة بكارتونة مشتركة بعمود "كارتونة مشتركة": 10 و15 باكيت من كارتونة تشيل 25 ينقرن بنود
-     *     مشتركة 0.4 و0.6 كارتونة، يعني كارتونة وحدة بالمجموع، والكراتين اللي كتبها المعمل إلهن (0.4 و0.6) تنقبل. والسطر اللي بلا تأشير مو مشترك.
+     * EN: The same line in its own cartons of 0.1 CBM that hold 25 packets.
+     * AR: نفس البند بكراتينه هو، حجم الوحدة 0.1 CBM وتشيل 25 باكيت.
+     *
+     * @return array<string, mixed>
      */
-    public function test_the_factory_template_reads_the_rows_of_a_shared_carton(): void
+    private function lineInItsOwnCarton(int $packets): array
     {
-        foreach (['001', '002', '003'] as $code) {
-            Item::factory()->create(['name' => $code, 'pieces_per_packet' => 24]);
-        }
-        $this->actingAs($this->userWith('invoice.create'));
-
-        $response = $this->postJson('/admin-api/purchase-invoices/excel', ['file' => $this->filledFactoryTemplate([
-            ['001', 10, 24, 25, 1.5, 0.1, null, null, 0.4, null, null, 'yes'],
-            ['002', 15, 24, 25, 1.5, 0.1, null, null, 0.6, null, null, 1],
-            ['003', 50, 24, 25, 1.5, 0.1],
-        ], self::FACTORY_HEADINGS_WITH_SHARED_CARTON)]);
-
-        $response->assertOk()->assertJsonCount(3, 'lines')
-            ->assertJsonPath('lines.0.shares_carton', true)
-            ->assertJsonPath('lines.1.shares_carton', true)
-            ->assertJsonPath('lines.2.shares_carton', false)
-            ->assertJsonPath('lines.2.cartons', 2)
-            ->assertJsonCount(0, 'issues');
-        $this->assertEqualsWithDelta(3, $response->json('summary.read.cartons'), 0.000001);
-        $this->assertEqualsWithDelta(0.4, $response->json('lines.0.cartons'), 0.000001);
-        $this->assertEqualsWithDelta(0.6, $response->json('lines.1.cartons'), 0.000001);
-        $this->assertSame([], array_intersect(['cartons_differ', 'invalid_numbers'], collect($response->json('lines'))->flatMap(fn (array $line): array => array_column($line['issues'], 'type'))->all()));
+        return [...$this->lineInSharedCarton(1, $packets), 'shared_carton_number' => null, 'boxes_per_carton' => 25, 'carton_cbm' => 0.1];
     }
 
     /**
-     * EN: Shared rows that leave empty space in the carton are read with it divided on them, and the file has no error:
-     *     10 and 10 packets of a carton that holds 25 are read as half a carton each, 1 carton in all.
-     * AR: السطور المشتركة اللي تخلي فراغ بالكارتونة تنقرا والفراغ موزع عليهن، والملف ما بيه خطأ:
-     *     10 و10 باكيتات من كارتونة تشيل 25 ينقرن نص كارتونة لكل سطر، يعني كارتونة وحدة بالمجموع.
+     * EN: The factory writes the number of the shared carton on each of its rows, and its capacity and space on one of them is enough,
+     *     as when their cells are merged: rows of 10 and 15 packets in carton 1 (0.1 CBM, holds 25) and of 10 in carton 2 (0.08 CBM,
+     *     holds 20), and a row without a number. They are read as 0.4, 0.6, 1, and 2 cartons, with the two shared cartons and no error,
+     *     and the cartons the factory wrote for its rows (0.4 and 0.6) are accepted.
+     * AR: المعمل يكتب رقم الكارتونة المشتركة على كل سطر من سطورها، ويكفي تعبئتها وحجمها على سطر واحد، مثل لما الخانات مدموجة:
+     *     سطور 10 و15 باكيت بكارتونة 1 (0.1 CBM، تشيل 25) و10 بكارتونة 2 (0.08 CBM، تشيل 20)، وسطر بلا رقم.
+     *     ينقرن 0.4 و0.6 و1 و2 كارتونة، ووياهن الكارتونتين المشتركات وبلا خطأ، والكراتين اللي كتبها المعمل لسطوره (0.4 و0.6) تنقبل.
      */
-    public function test_the_factory_template_divides_the_empty_space_of_a_shared_carton(): void
+    public function test_the_factory_template_reads_the_shared_cartons_by_their_numbers(): void
     {
-        foreach (['001', '002'] as $code) {
-            Item::factory()->create(['name' => $code, 'pieces_per_packet' => 24]);
-        }
-        $this->actingAs($this->userWith('invoice.create'));
+        $response = $this->uploadFactoryRows([
+            ['001', 10, 24, 25, 1.5, 0.1, null, null, 0.4, null, null, 1],
+            ['002', 15, 24, null, 1.5, null, null, null, 0.6, null, null, 1],
+            ['003', 10, 24, 20, 1.5, 0.08, null, null, null, null, null, '2'],
+            ['004', 50, 24, 25, 1.5, 0.1],
+        ]);
 
-        $response = $this->postJson('/admin-api/purchase-invoices/excel', ['file' => $this->filledFactoryTemplate([
-            ['001', 10, 24, 25, 1.5, 0.1, null, null, null, null, null, 'yes'],
-            ['002', 10, 24, 25, 1.5, 0.1, null, null, null, null, null, 'yes'],
-        ], self::FACTORY_HEADINGS_WITH_SHARED_CARTON)]);
-
-        $response->assertOk()->assertJsonCount(0, 'issues');
-        $this->assertEqualsWithDelta([0.5, 0.5], array_column($response->json('lines'), 'cartons'), 0.000001);
-        $this->assertEqualsWithDelta(1, $response->json('summary.read.cartons'), 0.000001);
+        $lines = collect($response->assertJsonCount(0, 'issues')->json('lines'));
+        $this->assertSame([1, 1, 2, null], $lines->pluck('shared_carton_number')->all());
+        $this->assertEqualsWithDelta([0.4, 0.6, 1, 2], $lines->pluck('cartons')->all(), 0.000001);
+        $this->assertEqualsWithDelta(4, $response->json('summary.read.cartons'), 0.000001);
+        $this->assertEquals([
+            ['number' => 1, 'boxes_per_carton' => 25, 'carton_cbm' => 0.1],
+            ['number' => 2, 'boxes_per_carton' => 20, 'carton_cbm' => 0.08],
+        ], $response->json('shared_cartons'));
+        $this->assertSame([], array_intersect(['missing_numbers', 'invalid_numbers', 'cartons_differ'], $lines->flatMap(fn (array $line): array => array_column($line['issues'], 'type'))->all()));
     }
 
     /**
-     * EN: A mark in the "Shared carton" column that is not understood, such as "maybe", is an error on its row.
-     * AR: التأشير اللي ما ينفهم بعمود "كارتونة مشتركة"، مثل "maybe"، خطأ على سطره.
+     * EN: The marks of the first version of the column are still read: "是" and "yes" are carton 1, and "否" is no shared carton.
+     * AR: تأشيرات النسخة الأولى من العمود تبقى تنقرا: "是" و"yes" يعني كارتونة 1، و"否" يعني مو مشتركة.
+     */
+    public function test_the_factory_template_reads_a_yes_as_shared_carton_one(): void
+    {
+        $response = $this->uploadFactoryRows([
+            ['001', 10, 24, 25, 1.5, 0.1, null, null, null, null, null, '是'],
+            ['002', 15, 24, 25, 1.5, 0.1, null, null, null, null, null, 'yes'],
+            ['003', 50, 24, 25, 1.5, 0.1, null, null, null, null, null, '否'],
+        ]);
+
+        $this->assertSame([1, 1, null], collect($response->json('lines'))->pluck('shared_carton_number')->all());
+    }
+
+    /**
+     * EN: Rows of one shared carton that write a different capacity or space for it are read with the first one written, and the row that
+     *     differs has a warning: row 5 says carton 1 holds 30, after row 4 said 25.
+     * AR: سطور الكارتونة المشتركة الوحدة اللي تكتب إلها تعبئة أو حجم مختلف تنقرا بأول واحد مكتوب، والسطر المختلف عليه تحذير:
+     *     سطر 5 يگول كارتونة 1 تشيل 30، بعد ما سطر 4 گال 25.
+     */
+    public function test_the_factory_template_warns_when_the_rows_of_a_shared_carton_differ(): void
+    {
+        $response = $this->uploadFactoryRows([
+            ['001', 10, 24, 25, 1.5, 0.1, null, null, null, null, null, 1],
+            ['002', 15, 24, 30, 1.5, 0.1, null, null, null, null, null, 1],
+        ]);
+
+        $this->assertEquals([['number' => 1, 'boxes_per_carton' => 25, 'carton_cbm' => 0.1]], $response->json('shared_cartons'));
+        $this->assertEqualsWithDelta([0.4, 0.6], array_column($response->json('lines'), 'cartons'), 0.000001);
+        $this->assertNotContains('shared_carton_differs', array_column($response->json('lines.0.issues'), 'type'));
+        $differs = collect($response->json('lines.1.issues'))->firstWhere('type', 'shared_carton_differs');
+        $this->assertSame(['warning', 5], [$differs['level'] ?? null, $differs['row'] ?? null]);
+    }
+
+    /**
+     * EN: A file whose shared carton has more packets than it holds is read with a warning that names the carton, so the extra packets are
+     *     put in another carton in the form before saving: 12 and 13 packets in carton 1, which holds 20, are 5 too many.
+     * AR: الملف اللي كارتونته المشتركة بيها باكيتات أكثر من اللي تشيله ينقرا ويا تحذير يذكر الكارتونة، حتى الزايد ينحط بكارتونة ثانية
+     *     بالفورم قبل الحفظ: 12 و13 باكيت بكارتونة 1 اللي تشيل 20، يعني 5 زايدة.
+     */
+    public function test_the_factory_template_warns_of_an_overfilled_shared_carton(): void
+    {
+        $response = $this->uploadFactoryRows([
+            ['001', 12, 24, 20, 1.5, 0.1, null, null, null, null, null, 1],
+            ['002', 13, 24, 20, 1.5, 0.1, null, null, null, null, null, 1],
+        ]);
+
+        $response->assertJsonCount(1, 'issues')
+            ->assertJsonPath('issues.0.type', 'shared_carton_overfilled')
+            ->assertJsonPath('issues.0.level', 'warning');
+        $this->assertEquals(['number' => 1, 'holds' => 20, 'packets' => 25, 'extra' => 5], $response->json('issues.0.values'));
+    }
+
+    /**
+     * EN: Shared rows that leave empty space in their carton are read with it divided on them, each carton alone, and the file has no error:
+     *     10 and 10 packets in carton 1, which holds 25, are half a carton each, and 5 in carton 2 are a whole one.
+     * AR: السطور المشتركة اللي تخلي فراغ بكارتونتها تنقرا والفراغ موزع عليها، كل كارتونة وحدها، والملف ما بيه خطأ:
+     *     10 و10 باكيتات بكارتونة 1 اللي تشيل 25 يطلعن نص كارتونة لكل سطر، و5 بكارتونة 2 كارتونة كاملة.
+     */
+    public function test_the_factory_template_divides_the_empty_space_of_each_shared_carton(): void
+    {
+        $response = $this->uploadFactoryRows([
+            ['001', 10, 24, 25, 1.5, 0.1, null, null, null, null, null, 1],
+            ['002', 10, 24, 25, 1.5, 0.1, null, null, null, null, null, 1],
+            ['003', 5, 24, 25, 1.5, 0.1, null, null, null, null, null, 2],
+        ]);
+
+        $response->assertJsonCount(0, 'issues');
+        $this->assertEqualsWithDelta([0.5, 0.5, 1], array_column($response->json('lines'), 'cartons'), 0.000001);
+        $this->assertEqualsWithDelta(2, $response->json('summary.read.cartons'), 0.000001);
+    }
+
+    /**
+     * EN: A mark in the "Shared carton" column that is not a carton number, such as "maybe" or 1.5, is an error on its row.
+     * AR: التأشير اللي مو رقم كارتونة بعمود "كارتونة مشتركة"، مثل "maybe" أو 1.5، خطأ على سطره.
      */
     public function test_the_factory_template_reports_a_shared_carton_mark_that_is_not_understood(): void
     {
-        Item::factory()->create(['name' => '001', 'pieces_per_packet' => 24]);
+        $response = $this->uploadFactoryRows([
+            ['001', 50, 24, 25, 1.5, 0.1, null, null, null, null, null, 'maybe'],
+            ['002', 50, 24, 25, 1.5, 0.1, null, null, null, null, null, 1.5],
+        ]);
+
+        foreach ([0 => 4, 1 => 5] as $line => $row) {
+            $unknownMark = collect($response->json("lines.{$line}.issues"))->firstWhere('type', 'shared_carton_not_understood');
+            $this->assertSame(['error', $row], [$unknownMark['level'] ?? null, $unknownMark['row'] ?? null]);
+        }
+    }
+
+    /**
+     * EN: Uploads the rows in the factory template with its shared carton column, after adding an item of 24 pieces a packet for each code.
+     * AR: يرفع السطور بقالب المعمل وبيه عمود الكارتونة المشتركة، بعد ما يضيف مادة باكيتها 24 قطعة لكل رقم.
+     *
+     * @param  list<list<string|float|int|null>>  $rows
+     */
+    private function uploadFactoryRows(array $rows): TestResponse
+    {
+        foreach (array_column($rows, 0) as $code) {
+            Item::factory()->create(['name' => $code, 'pieces_per_packet' => 24]);
+        }
+
         $this->actingAs($this->userWith('invoice.create'));
 
-        $response = $this->postJson('/admin-api/purchase-invoices/excel', ['file' => $this->filledFactoryTemplate([
-            ['001', 50, 24, 25, 1.5, 0.1, null, null, null, null, null, 'maybe'],
-        ], self::FACTORY_HEADINGS_WITH_SHARED_CARTON)]);
-
-        $unknownMark = collect($response->assertOk()->json('lines.0.issues'))->firstWhere('type', 'shared_carton_not_understood');
-        $this->assertSame('error', $unknownMark['level'] ?? null);
-        $this->assertSame(4, $unknownMark['row'] ?? null);
+        return $this->postJson('/admin-api/purchase-invoices/excel', ['file' => $this->filledFactoryTemplate($rows, self::FACTORY_HEADINGS_WITH_SHARED_CARTON)])->assertOk();
     }
 
     /**

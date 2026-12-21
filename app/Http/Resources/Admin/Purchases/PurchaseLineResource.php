@@ -41,7 +41,7 @@ class PurchaseLineResource extends JsonResource
             'pieces_per_packet' => $this->pieces_per_packet,
             'boxes_per_carton' => $this->boxes_per_carton,
             'carton_cbm' => $this->carton_cbm,
-            'shares_carton' => (bool) $this->shares_carton,
+            'shared_carton_number' => $this->sharedCarton?->number,
             'unit_cost' => $unitCost,
             'quantity' => $quantity,
             'cartons_count' => $this->cartons_count,

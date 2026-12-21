@@ -366,50 +366,56 @@ class SplitPurchaseInvoiceTest extends TestCase
     }
 
     /**
-     * EN: Given a regular line of 100 packets in 10 cartons of 0.2 CBM, and two lines of 4 and 6 packets that share one carton of 10.
-     *     The shared carton goes to the container: both its lines go whole into the new part and stay shared there
-     *     (1 carton, 0.2 CBM), and the original keeps only the regular line with its 10 cartons (2 CBM).
-     * AR: بند عادي 100 باكيت بـ 10 كراتين حجم الوحدة 0.2 CBM، وبندين 4 و6 باكيتات يتشاركن كارتونة وحدة تشيل 10.
-     *     الكارتونة المشتركة تروح للحاوية: بنديها يروحن كاملات للجزء الجديد ويبقن مشتركات هناك (كارتونة وحدة، 0.2 CBM)،
-     *     والأصلية يبقى بيها البند العادي بس بكراتينه العشرة (2 CBM).
+     * EN: Given a regular line of 100 packets in 10 cartons of 0.2 CBM, and two lines of 4 and 6 packets in shared carton 1, which is
+     *     0.2 CBM and holds 10. Carton 1 goes to the container: both its lines go whole into the new part, in a shared carton with the same
+     *     number, space, and capacity (1 carton, 0.2 CBM), and the original keeps only the regular line (2 CBM) and no shared carton.
+     * AR: بند عادي 100 باكيت بـ 10 كراتين حجم الوحدة 0.2 CBM، وبندين 4 و6 باكيتات بالكارتونة المشتركة 1، حجمها 0.2 CBM وتشيل 10.
+     *     كارتونة 1 تروح للحاوية: بنديها يروحن كاملات للجزء الجديد، بكارتونة مشتركة بنفس الرقم والحجم والتعبئة (كارتونة وحدة، 0.2 CBM)،
+     *     والأصلية يبقى بيها البند العادي بس (2 CBM) وبلا كارتونة مشتركة.
      */
     public function test_the_lines_of_a_shared_carton_go_together_and_stay_shared(): void
     {
         $invoice = $this->purchaseInvoice();
         $regular = $this->addLine($invoice, boxesCount: 100, boxQuantity: 12, boxesPerCarton: 10, cartonCbm: 0.2, unitCost: 1);
-        $this->addSharedLine($invoice, boxesCount: 4);
-        $this->addSharedLine($invoice, boxesCount: 6);
+        $this->addSharedCarton($invoice, number: 1, packets: [4, 6]);
 
-        $part = $this->splitWithTheSharedCartons($invoice, []);
+        $part = $this->splitWithSharedCartons($invoice, [], [1]);
 
+        $carton = $part->sharedCartons()->sole();
+        $this->assertSame(1, $carton->number);
+        $this->assertEqualsWithDelta(10, $carton->boxes_per_carton, 0.000001);
+        $this->assertEqualsWithDelta(0.2, $carton->carton_cbm, 0.000001);
         $partLines = $part->items()->orderBy('id')->get();
         $this->assertEquals([4, 6], $partLines->pluck('boxes_count')->all());
-        $this->assertSame([true, true], $partLines->pluck('shares_carton')->all());
+        $this->assertSame([$carton->id, $carton->id], $partLines->pluck('shared_carton_id')->all());
         $this->assertEqualsWithDelta(1, $partLines->sum('cartons_count'), 0.000001);
         $this->assertEqualsWithDelta(0.2, $part->cbm, 0.000001);
 
         $this->assertSame([$regular->id], $invoice->items()->pluck('id')->all());
+        $this->assertSame(0, $invoice->sharedCartons()->count());
         $this->assertEqualsWithDelta(2, $invoice->fresh()->cbm, 0.000001);
     }
 
     /**
-     * EN: A shared carton with empty space goes as the whole carton it is: two lines of 3 and 4 packets in a carton of 10 (0.7 of it)
-     *     are 1 carton of 0.2 CBM in the new part, and the original keeps only its regular line (2 CBM).
-     * AR: الكارتونة المشتركة اللي بيها فراغ تروح كارتونة كاملة مثل ما هي: بندين 3 و4 باكيتات بكارتونة تشيل 10 (0.7 منها)
-     *     يصيرن كارتونة وحدة حجمها 0.2 CBM بالجزء الجديد، والأصلية يبقى بيها بندها العادي بس (2 CBM).
+     * EN: One shared carton goes to the container and the other stays: of carton 1 (4 and 6 packets) and carton 2 (3 packets),
+     *     carton 2 goes. The part has its one line, and the original keeps carton 1 with its two lines.
+     * AR: كارتونة مشتركة تروح للحاوية والثانية تبقى: من كارتونة 1 (4 و6 باكيتات) وكارتونة 2 (3 باكيتات)، تروح كارتونة 2.
+     *     الجزء بيه بندها الواحد، والأصلية تبقى بيها كارتونة 1 ببنديها.
      */
-    public function test_a_shared_carton_with_empty_space_goes_as_a_whole_carton(): void
+    public function test_one_shared_carton_goes_and_the_other_stays(): void
     {
         $invoice = $this->purchaseInvoice();
-        $this->addLine($invoice, boxesCount: 100, boxQuantity: 12, boxesPerCarton: 10, cartonCbm: 0.2, unitCost: 1);
-        $this->addSharedLine($invoice, boxesCount: 3);
-        $this->addSharedLine($invoice, boxesCount: 4);
+        $this->addSharedCarton($invoice, number: 1, packets: [4, 6]);
+        $this->addSharedCarton($invoice, number: 2, packets: [3]);
 
-        $part = $this->splitWithTheSharedCartons($invoice, []);
+        $part = $this->splitWithSharedCartons($invoice, [], [2]);
 
-        $this->assertEqualsWithDelta(1, $part->items()->sum('cartons_count'), 0.000001);
+        $this->assertSame([2], $part->sharedCartons()->pluck('number')->all());
+        $this->assertEquals([3], $part->items()->pluck('boxes_count')->all());
         $this->assertEqualsWithDelta(0.2, $part->cbm, 0.000001);
-        $this->assertEqualsWithDelta(2, $invoice->fresh()->cbm, 0.000001);
+        $this->assertSame([1], $invoice->sharedCartons()->pluck('number')->all());
+        $this->assertEqualsCanonicalizing([4, 6], $invoice->items()->pluck('boxes_count')->all());
+        $this->assertEqualsWithDelta(0.2, $invoice->fresh()->cbm, 0.000001);
     }
 
     /**
@@ -422,10 +428,9 @@ class SplitPurchaseInvoiceTest extends TestCase
     {
         $invoice = $this->purchaseInvoice();
         $regular = $this->addLine($invoice, boxesCount: 100, boxQuantity: 12, boxesPerCarton: 10, cartonCbm: 0.2, unitCost: 1);
-        $this->addSharedLine($invoice, boxesCount: 4);
-        $this->addSharedLine($invoice, boxesCount: 6);
+        $this->addSharedCarton($invoice, number: 1, packets: [4, 6]);
 
-        $part = $this->splitWithTheSharedCartons($invoice, [$regular->id => 4]);
+        $part = $this->splitWithSharedCartons($invoice, [$regular->id => 4], [1]);
 
         $this->assertEqualsCanonicalizing([40, 4, 6], $part->items()->pluck('boxes_count')->all());
         $this->assertEquals(60, $regular->fresh()->boxes_count);
@@ -442,8 +447,7 @@ class SplitPurchaseInvoiceTest extends TestCase
     {
         $invoice = $this->purchaseInvoice();
         $this->addLine($invoice, boxesCount: 100, boxQuantity: 12, boxesPerCarton: 10, cartonCbm: 0.2, unitCost: 1);
-        $shared = $this->addSharedLine($invoice, boxesCount: 4);
-        $this->addSharedLine($invoice, boxesCount: 6);
+        [$shared] = $this->addSharedCarton($invoice, number: 1, packets: [4, 6]);
 
         $this->assertRefusedWithEveryLineUnchanged($invoice, fn () => $this->split($invoice, [$shared->id => 1]));
     }
@@ -455,10 +459,22 @@ class SplitPurchaseInvoiceTest extends TestCase
     public function test_sending_the_shared_carton_of_an_invoice_that_has_nothing_else_is_refused(): void
     {
         $invoice = $this->purchaseInvoice();
-        $this->addSharedLine($invoice, boxesCount: 4);
-        $this->addSharedLine($invoice, boxesCount: 6);
+        $this->addSharedCarton($invoice, number: 1, packets: [4, 6]);
 
-        $this->assertRefusedWithEveryLineUnchanged($invoice, fn () => $this->splitWithTheSharedCartons($invoice, []));
+        $this->assertRefusedWithEveryLineUnchanged($invoice, fn () => $this->splitWithSharedCartons($invoice, [], [1]));
+    }
+
+    /**
+     * EN: Sending a shared carton the invoice does not have is refused, and nothing changes.
+     * AR: إرسال كارتونة مشتركة ما موجودة بالفاتورة ينرفض، وما يتغير شي.
+     */
+    public function test_sending_a_shared_carton_the_invoice_does_not_have_is_refused(): void
+    {
+        $invoice = $this->purchaseInvoice();
+        $this->addLine($invoice, boxesCount: 100, boxQuantity: 12, boxesPerCarton: 10, cartonCbm: 0.2, unitCost: 1);
+        $this->addSharedCarton($invoice, number: 1, packets: [4, 6]);
+
+        $this->assertRefusedWithEveryLineUnchanged($invoice, fn () => $this->splitWithSharedCartons($invoice, [], [1, 7]));
     }
 
     /**
@@ -483,34 +499,40 @@ class SplitPurchaseInvoiceTest extends TestCase
     }
 
     /**
-     * EN: Splits the given cartons of each regular line, and the invoice's shared cartons with them, off the invoice into a container.
-     * AR: يفصل الكراتين المحددة لكل بند عادي، ووياها الكراتين المشتركة مال الفاتورة، من الفاتورة لحاوية.
+     * EN: Splits the given cartons of each regular line, and the shared cartons of the given numbers with them, off the invoice into a container.
+     * AR: يفصل الكراتين المحددة لكل بند عادي، ووياها الكراتين المشتركة بالأرقام المحددة، من الفاتورة لحاوية.
      *
      * @param  array<int, int>  $cartonsByLine
+     * @param  list<int>  $sharedCartonNumbers
      */
-    private function splitWithTheSharedCartons(Invoice $invoice, array $cartonsByLine): Invoice
+    private function splitWithSharedCartons(Invoice $invoice, array $cartonsByLine, array $sharedCartonNumbers): Invoice
     {
         return (new SplitPurchaseInvoice)
-            ->handle($invoice, Container::factory()->create(), $cartonsByLine, withSharedCartons: true)
+            ->handle($invoice, Container::factory()->create(), $cartonsByLine, $sharedCartonNumbers)
             ->fresh();
     }
 
     /**
-     * EN: Adds a line of a new item in a shared carton: packets of 12 pieces at 1 a piece, in a carton of 0.2 CBM that holds 10 packets.
-     * AR: يضيف بند لمادة جديدة بكارتونة مشتركة: باكيتات 12 قطعة والقطعة بـ 1، بكارتونة حجمها 0.2 CBM تشيل 10 باكيتات.
+     * EN: Adds a shared carton of 0.2 CBM that holds 10 packets, with a line of a new item for each of the given packets:
+     *     packets of 12 pieces at 1 a piece.
+     * AR: يضيف كارتونة مشتركة حجمها 0.2 CBM تشيل 10 باكيتات، وبيها بند لمادة جديدة لكل عدد باكيتات محدد:
+     *     باكيتات 12 قطعة والقطعة بـ 1.
+     *
+     * @param  list<int>  $packets
+     * @return list<InvoiceItem>
      */
-    private function addSharedLine(Invoice $invoice, float $boxesCount): InvoiceItem
+    private function addSharedCarton(Invoice $invoice, int $number, array $packets): array
     {
-        return InvoiceItem::factory()->create([
+        $carton = $invoice->sharedCartons()->create(['number' => $number, 'boxes_per_carton' => 10, 'carton_cbm' => 0.2]);
+
+        return array_map(fn (int $count): InvoiceItem => InvoiceItem::factory()->create([
             'invoice_id' => $invoice->id,
             'specific_description_id' => Item::factory()->create()->specificDescription->id,
-            'boxes_count' => $boxesCount,
+            'boxes_count' => $count,
             'pieces_per_packet' => 12,
-            'boxes_per_carton' => 10,
-            'carton_cbm' => 0.2,
-            'price' => $boxesCount * 12,
-            'shares_carton' => true,
-        ]);
+            'price' => $count * 12,
+            'shared_carton_id' => $carton->id,
+        ]), $packets);
     }
 
     /**

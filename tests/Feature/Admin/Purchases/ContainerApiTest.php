@@ -8,6 +8,7 @@ use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -107,28 +108,34 @@ class ContainerApiTest extends TestCase
     }
 
     /**
-     * EN: The split window says which lines share a carton and the part of the carton each fills (4 of 10 packets is 0.4),
-     *     and sending the shared cartons ships those lines whole into the container while the regular line stays.
-     * AR: نافذة التقسيم تگول ياهي البنود بكارتونة مشتركة وحصة كل بند من الكارتونة (4 من 10 باكيتات يعني 0.4)،
-     *     وإرسال الكراتين المشتركة يشحن هاي البنود كاملة للكونتينر والبند العادي يبقى.
+     * EN: The split window lists the invoice's shared cartons and says which one each line is in, and sending carton 1 ships its two lines
+     *     whole into the container, while the regular line and carton 2 stay.
+     * AR: نافذة التقسيم تعرض الكراتين المشتركة مال الفاتورة وتگول كل بند بياهي كارتونة، وإرسال كارتونة 1 يشحن بنديها كاملات للكونتينر،
+     *     والبند العادي وكارتونة 2 يبقن.
      */
-    public function test_the_shared_cartons_of_an_invoice_are_split_into_the_container(): void
+    public function test_a_shared_carton_of_an_invoice_is_split_into_the_container(): void
     {
         $container = Container::factory()->create();
         $invoice = $this->invoiceWithCartons(4);
-        foreach ([4, 6] as $packets) {
-            InvoiceItem::factory()->create(['invoice_id' => $invoice->id, 'boxes_count' => $packets, 'pieces_per_packet' => 12, 'boxes_per_carton' => 10, 'carton_cbm' => 0.5, 'unit_cost' => 1, 'price' => $packets * 12, 'shares_carton' => true]);
+        foreach ([1 => [4, 6], 2 => [5]] as $number => $packetsOfTheLines) {
+            $carton = $invoice->sharedCartons()->create(['number' => $number, 'boxes_per_carton' => 10, 'carton_cbm' => 0.5]);
+            foreach ($packetsOfTheLines as $packets) {
+                InvoiceItem::factory()->create(['invoice_id' => $invoice->id, 'boxes_count' => $packets, 'pieces_per_packet' => 12, 'unit_cost' => 1, 'price' => $packets * 12, 'shared_carton_id' => $carton->id]);
+            }
         }
         $this->actingAs($this->userWith('container.view', 'container.update', 'invoice.view'));
 
-        $lines = collect($this->getJson("/admin-api/containers/{$container->id}/splittable/{$invoice->id}")->assertOk()->json('lines'))->sortBy('id')->values();
-        $this->assertSame([false, true, true], $lines->pluck('shares_carton')->all());
-        $this->assertEqualsWithDelta([4, 0.4, 0.6], $lines->pluck('cartons_count')->all(), 0.000001);
+        $window = $this->getJson("/admin-api/containers/{$container->id}/splittable/{$invoice->id}")->assertOk();
+        $this->assertSame([null, 1, 1, 2], collect($window->json('lines'))->sortBy('id')->pluck('shared_carton_number')->all());
+        $this->assertEquals([
+            ['number' => 1, 'lines_count' => 2],
+            ['number' => 2, 'lines_count' => 1],
+        ], collect($window->json('shared_cartons'))->map(fn (array $carton): array => Arr::only($carton, ['number', 'lines_count']))->all());
 
-        $this->postJson("/admin-api/containers/{$container->id}/split", ['invoice_id' => $invoice->id, 'cartons' => [], 'shared_cartons' => true])->assertOk();
+        $this->postJson("/admin-api/containers/{$container->id}/split", ['invoice_id' => $invoice->id, 'cartons' => [], 'shared_cartons' => [1]])->assertOk();
 
         $this->assertEqualsCanonicalizing([4, 6], $container->invoices()->sole()->items()->pluck('boxes_count')->all());
-        $this->assertSame(1, $invoice->items()->count());
+        $this->assertEqualsCanonicalizing([4, 5], $invoice->items()->pluck('boxes_count')->all());
     }
 
     /**

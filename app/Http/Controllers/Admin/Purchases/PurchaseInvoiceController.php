@@ -438,10 +438,13 @@ class PurchaseInvoiceController extends Controller
             'receiverChecker',
             'splitFrom',
             'splitParts:id,split_from_invoice_id',
+            'items' => fn ($query) => $query->orderBy('id'),
             'items.item' => fn ($query) => $query->withTrashed(),
             'items.specificDescription' => fn ($query) => $query->withTrashed(),
             'items.groups.lensPower' => fn ($query) => $query->withTrashed(),
             'items.colors.color' => fn ($query) => $query->withTrashed(),
+            'items.sharedCarton',
+            'sharedCartons.items',
         ]);
     }
 

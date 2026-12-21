@@ -7,6 +7,7 @@ use App\Invoices\FetchExchangeRate;
 use App\Invoices\YuanBox;
 use App\Models\Invoice;
 use App\Models\Item;
+use App\Models\SharedCarton;
 use App\Models\SpecificDescription;
 use Closure;
 use Illuminate\Contracts\Validation\Validator;
@@ -158,14 +159,18 @@ class PurchaseInvoiceRequest extends FormRequest
             'notes' => ['nullable', 'string'],
             'images' => ['nullable', 'array'],
             'images.*' => ['string', $this->storedFile('invoices')],
+            'shared_cartons' => ['nullable', 'array'],
+            'shared_cartons.*.number' => ['required', 'integer', 'between:1,'.SharedCarton::MAX_NUMBER, 'distinct'],
+            'shared_cartons.*.boxes_per_carton' => ['required', 'numeric', 'gt:0'],
+            'shared_cartons.*.carton_cbm' => ['required', 'numeric', 'gt:0'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.id' => ['nullable', 'integer'],
             'items.*.specific_description_id' => ['required', 'integer', Rule::exists('specific_descriptions', 'id')->whereNull('deleted_at')->whereNotNull('item_id')],
             'items.*.entry_unit' => ['nullable', Rule::in(['packets', self::ENTRY_IN_DOZENS])],
             'items.*.pieces_per_packet' => ['required', 'integer', 'min:0'],
-            'items.*.boxes_per_carton' => ['required', 'numeric', 'gt:0'],
-            'items.*.carton_cbm' => ['required', 'numeric', 'gt:0'],
-            'items.*.shares_carton' => ['nullable', 'boolean'],
+            'items.*.shared_carton_number' => ['nullable', 'integer'],
+            'items.*.boxes_per_carton' => ['nullable', 'required_without:items.*.shared_carton_number', 'numeric', 'gt:0'],
+            'items.*.carton_cbm' => ['nullable', 'required_without:items.*.shared_carton_number', 'numeric', 'gt:0'],
             'items.*.unit_cost' => ['required', 'numeric', 'min:0'],
             'items.*.colors' => ['nullable', 'array'],
             'items.*.colors.*.id' => ['nullable', 'integer'],
@@ -217,6 +222,7 @@ class PurchaseInvoiceRequest extends FormRequest
 
     /**
      * The groups of a line add up to its packets, and the colors of a line fill its packet, as the panel's form checks them.
+     * The shared cartons each have lines, and no more packets than they hold.
      *
      * @return array<int, Closure(Validator): void>
      */
@@ -256,7 +262,43 @@ class PurchaseInvoiceRequest extends FormRequest
                     }
                 }
             }
+
+            $this->checkTheSharedCartons($validator);
         }];
+    }
+
+    /**
+     * A line chooses a shared carton of the invoice, and each shared carton has at least one line and no more packets than it holds:
+     * it is one carton, so the packets over that need another one.
+     */
+    private function checkTheSharedCartons(Validator $validator): void
+    {
+        $lines = collect((array) $this->input('items', []))->filter(fn (mixed $line): bool => is_array($line) && filled($line['shared_carton_number'] ?? null));
+        $cartons = collect((array) $this->input('shared_cartons', []))->filter(fn (mixed $carton): bool => is_array($carton) && is_numeric($carton['number'] ?? null));
+        $numbers = $cartons->map(fn (array $carton): int => (int) $carton['number']);
+
+        foreach ($lines as $index => $line) {
+            if (! $numbers->contains((int) $line['shared_carton_number'])) {
+                $validator->errors()->add("items.{$index}.shared_carton_number", __('invoices.validation.shared_carton_not_on_the_invoice'));
+            }
+        }
+
+        foreach ($cartons as $index => $carton) {
+            $linesInIt = $lines->filter(fn (array $line): bool => (int) $line['shared_carton_number'] === $numbers[$index]);
+            $packets = (float) $linesInIt->sum(fn (array $line): float => (float) $this->packetsOf($line));
+            $holds = is_numeric($carton['boxes_per_carton'] ?? null) ? (float) $carton['boxes_per_carton'] : 0.0;
+
+            if ($linesInIt->isEmpty()) {
+                $validator->errors()->add("shared_cartons.{$index}.number", __('invoices.validation.shared_carton_is_empty', ['number' => $numbers[$index]]));
+            } elseif ($holds > 0 && $packets > $holds + 0.0001) {
+                $validator->errors()->add("shared_cartons.{$index}.boxes_per_carton", __('invoices.validation.shared_carton_overfilled', [
+                    'number' => $numbers[$index],
+                    'holds' => Number::format($holds, maxPrecision: 2),
+                    'packets' => Number::format($packets, maxPrecision: 2),
+                    'extra' => Number::format($packets - $holds, maxPrecision: 2),
+                ]));
+            }
+        }
     }
 
     /**
@@ -293,7 +335,10 @@ class PurchaseInvoiceRequest extends FormRequest
             'items.*.pieces_per_packet' => $line('pieces_per_packet'),
             'items.*.boxes_per_carton' => $line('boxes_per_carton'),
             'items.*.carton_cbm' => $line('carton_cbm'),
-            'items.*.shares_carton' => $line('shares_carton'),
+            'items.*.shared_carton_number' => $line('shared_carton'),
+            'shared_cartons.*.number' => $line('shared_carton'),
+            'shared_cartons.*.boxes_per_carton' => $line('boxes_per_carton'),
+            'shared_cartons.*.carton_cbm' => $line('carton_cbm'),
             'items.*.unit_cost' => __('filament/resources/purchase_invoice.fields.unit_cost'),
             'items.*.colors.*.color_id' => $line('color_id'),
             'items.*.colors.*.pieces' => $line('pieces'),

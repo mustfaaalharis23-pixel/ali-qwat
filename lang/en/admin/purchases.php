@@ -58,7 +58,7 @@ return [
         'not_chosen' => 'Not chosen',
         'pieces_per_packet' => 'Pieces a packet',
         'boxes_per_carton' => 'Packets a carton',
-        'shares_carton' => 'Shared carton',
+        'shared_carton' => 'Shared carton',
         'carton_cbm' => 'Carton volume (CBM)',
         'unit_cost' => 'Piece price',
         'colors' => 'Colors',

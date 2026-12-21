@@ -179,10 +179,10 @@ class OfficialPurchaseTemplateTest extends TestCase
     }
 
     /**
-     * EN: A factory that adds the "混装箱" (shared carton) column to the official workbook marks the rows packed in a shared carton with "是":
-     *     10 and 15 packets of a carton that holds 25 are read as shared lines of 0.4 and 0.6 of a carton, 1 carton in all.
-     * AR: المعمل اللي يضيف عمود "混装箱" (كارتونة مشتركة) للقالب الرسمي يأشّر السطور المعبّاة بكارتونة مشتركة بـ "是":
-     *     10 و15 باكيت من كارتونة تشيل 25 ينقرن بنود مشتركة 0.4 و0.6 كارتونة، يعني كارتونة وحدة بالمجموع.
+     * EN: The "混装箱" (shared carton) column of the official workbook holds the number of the carton: 10 and 15 packets with number 1,
+     *     in a carton that holds 25, are read in shared carton 1, 0.4 and 0.6 of it, 1 carton in all.
+     * AR: عمود "混装箱" (كارتونة مشتركة) بالقالب الرسمي بيه رقم الكارتونة: 10 و15 باكيت بالرقم 1، بكارتونة تشيل 25،
+     *     ينقرن بالكارتونة المشتركة 1، حصصهن 0.4 و0.6، يعني كارتونة وحدة بالمجموع.
      */
     public function test_the_rows_of_a_shared_carton_are_read_from_the_official_workbook(): void
     {
@@ -190,16 +190,15 @@ class OfficialPurchaseTemplateTest extends TestCase
         Item::factory()->create(['name' => '002', 'pieces_per_packet' => 24]);
 
         $response = $this->postJson(self::UPLOAD_URL, ['file' => $this->officialFile([
-            ['001', null, null, 'black:24', 10, 24, 25, 1.25, 300, 0.03, '是'],
-            ['002', null, null, 'black:24', 15, 24, 25, 1.25, 450, 0.03, '是'],
+            ['001', null, null, 'black:24', 10, 24, 25, 1.25, 300, 0.03, 1],
+            ['002', null, null, 'black:24', 15, 24, 25, 1.25, 450, 0.03, 1],
         ], extraHeading: '混装箱')]);
 
         $response->assertOk()->assertJsonCount(2, 'lines')
-            ->assertJsonPath('lines.0.shares_carton', true)
-            ->assertJsonPath('lines.1.shares_carton', true)
+            ->assertJsonPath('lines.0.shared_carton_number', 1)
+            ->assertJsonPath('lines.1.shared_carton_number', 1)
             ->assertJsonCount(0, 'issues');
-        $this->assertEqualsWithDelta(0.4, $response->json('lines.0.cartons'), 0.000001);
-        $this->assertEqualsWithDelta(0.6, $response->json('lines.1.cartons'), 0.000001);
+        $this->assertEqualsWithDelta([0.4, 0.6], array_column($response->json('lines'), 'cartons'), 0.000001);
         $this->assertEqualsWithDelta(1, $response->json('summary.read.cartons'), 0.000001);
     }
 

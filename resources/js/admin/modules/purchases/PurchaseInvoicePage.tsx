@@ -24,7 +24,7 @@ export interface PurchaseLine {
     boxes_count: number | null;
     pieces_per_packet: number | null;
     boxes_per_carton: number | null;
-    shares_carton: boolean;
+    shared_carton_number: number | null;
     carton_cbm: number | null;
     unit_cost: number;
     quantity: number;
@@ -44,6 +44,16 @@ export interface PurchaseLine {
     groups: { id: number; lens_power_id: number | null; lens_power: string | null; boxes_count: number }[];
     colors: { id: number; color_id: number; color: string | null; pieces: number }[];
     colors_description: string | null;
+}
+
+/** A carton that holds several lines of the invoice, with the packets in it and the room left. */
+export interface SharedCarton {
+    number: number;
+    boxes_per_carton: number;
+    carton_cbm: number;
+    packets: number;
+    packets_left: number;
+    lines_count: number;
 }
 
 /** One rate of the invoice: the one it was made at (no previous), or a change of it, with who made it and when. */
@@ -76,6 +86,7 @@ export interface PurchaseInvoice extends PurchaseInvoiceRow {
     images: { path: string; url: string }[];
     notes: string | null;
     items: PurchaseLine[];
+    shared_cartons: SharedCarton[];
     has_payoffs: boolean;
     has_any_payoffs: boolean;
 }
@@ -352,6 +363,7 @@ function LinesTable({ invoice, canViewItems }: { invoice: PurchaseInvoice; canVi
     const t = useT();
     const [groupsOf, setGroupsOf] = useState<PurchaseLine | null>(null);
     const [costOf, setCostOf] = useState<PurchaseLine | null>(null);
+    const sharedCarton = (name: string, replace: Record<string, string>) => t(`filament/resources/purchase_invoice.shared_cartons.${name}`, replace);
     const below = (name: string, replace: Record<string, string>) => <p className="mt-0.5 text-xs whitespace-nowrap text-muted">{t(`filament/resources/purchase_invoice.lines_below.${name}`, replace)}</p>;
     const head = (key: string) => <th className="px-3 py-2.5 text-start text-xs font-medium whitespace-nowrap text-muted">{t(key)}</th>;
 
@@ -415,7 +427,9 @@ function LinesTable({ invoice, canViewItems }: { invoice: PurchaseInvoice; canVi
                                 <td className="px-3 py-3 whitespace-nowrap">
                                     <span className="tabular-nums">{number(line.cartons_count)}</span>
                                     {line.boxes_per_carton !== null && below('per_carton', { value: number(line.boxes_per_carton) })}
-                                    {line.shares_carton && <span className="block text-xs text-warning">{t('filament/resources/invoice_item.fields.shares_carton')}</span>}
+                                    {line.shared_carton_number !== null && (
+                                        <span className="block text-xs text-accent">{sharedCarton('name', { number: number(line.shared_carton_number) })}</span>
+                                    )}
                                 </td>
                                 <td className="px-3 py-3 whitespace-nowrap text-info">
                                     <span className="tabular-nums">{number(line.cbm, 3)}</span>
@@ -450,6 +464,16 @@ function LinesTable({ invoice, canViewItems }: { invoice: PurchaseInvoice; canVi
                     </tbody>
                 </table>
             </div>
+            {invoice.shared_cartons.length > 0 && (
+                <div className="flex flex-wrap gap-x-6 gap-y-1.5 border-t border-line px-3 py-2.5 text-xs">
+                    {invoice.shared_cartons.map((carton) => (
+                        <p key={carton.number} className="text-muted">
+                            <span className="font-medium text-accent">{sharedCarton('name', { number: number(carton.number) })}</span>{' '}
+                            {sharedCarton('summary', { packets: number(carton.packets), holds: number(carton.boxes_per_carton), lines: number(carton.lines_count), cbm: number(carton.carton_cbm, 4) })}
+                        </p>
+                    ))}
+                </div>
+            )}
             {groupsOf && <LineGroupsModal line={groupsOf} onClose={() => setGroupsOf(null)} />}
             {costOf && <FinalCostModal line={costOf} invoice={invoice} onClose={() => setCostOf(null)} />}
         </>

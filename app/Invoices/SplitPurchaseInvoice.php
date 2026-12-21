@@ -8,6 +8,7 @@ use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\InvoiceItemColor;
 use App\Models\InvoiceItemGroup;
+use App\Models\SharedCarton;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -17,8 +18,8 @@ use Illuminate\Validation\ValidationException;
  * The chosen cartons of each line become a new invoice in the container, with the line's item, groups (powers and colors), and packing,
  * and the original keeps what is left. A line of several groups goes whole or not at all, because which groups
  * are in which carton is not known; a line of one group keeps its power and colors on both sides.
- * The lines of a shared carton, which hold several items in the same cartons, go all together and whole or not at all,
- * because which items are in which carton is not known either, and they stay shared in the new part.
+ * A shared carton, which holds packets of several lines, goes with all its lines whole or not at all, because it is one carton,
+ * and it keeps its number, space, and capacity in the new part.
  * The payoffs stay on the original up to its new amount, and the rest moves to the new part, newest payoff first,
  * so the supplier's debt and the incoming stock do not change.
  */
@@ -26,21 +27,24 @@ class SplitPurchaseInvoice
 {
     /**
      * @param  array<int, int>  $cartonsByLine  the cartons that go, keyed by the line ID; a line that is not given sends none.
-     * @param  bool  $withSharedCartons  whether the invoice's shared cartons go, with all their lines.
+     * @param  list<int>  $sharedCartonNumbers  the numbers of the shared cartons that go, each with all its lines.
      *
      * @throws ValidationException
      */
-    public function handle(Invoice $invoice, Container $container, array $cartonsByLine, bool $withSharedCartons = false): Invoice
+    public function handle(Invoice $invoice, Container $container, array $cartonsByLine, array $sharedCartonNumbers = []): Invoice
     {
         $this->ensureTheInvoiceCanBeSplit($invoice);
 
         /** @var Collection<int, InvoiceItem> $lines */
-        $lines = $invoice->items()->get()->keyBy('id');
+        $lines = $invoice->items()->orderBy('id')->get()->keyBy('id');
 
-        $this->ensureTheCartonsFitTheLines($lines, $cartonsByLine, $withSharedCartons);
+        $sharedCartons = $this->sharedCartonsThatGo($invoice, $sharedCartonNumbers);
 
-        return DB::transaction(fn (): Invoice => InvoiceItem::dividingSharedCartonsOnce(function () use ($invoice, $container, $lines, $cartonsByLine, $withSharedCartons): Invoice {
+        $this->ensureTheCartonsFitTheLines($lines, $cartonsByLine, $sharedCartons);
+
+        return DB::transaction(fn (): Invoice => InvoiceItem::dividingSharedCartonsOnce(function () use ($invoice, $container, $lines, $cartonsByLine, $sharedCartons): Invoice {
             $part = $this->createThePart($invoice, $container);
+            $partCartonIds = $sharedCartons->map(fn (SharedCarton $carton): int => $part->sharedCartons()->create($carton->only(['number', 'boxes_per_carton', 'carton_cbm']))->id);
 
             /** @var array<int, array{packets: float, price: float}> $shipped */
             $shipped = [];
@@ -48,11 +52,13 @@ class SplitPurchaseInvoice
             foreach ($lines as $line) {
                 $cartons = (int) ($cartonsByLine[$line->id] ?? 0);
 
-                if ($line->shares_carton ? ! $withSharedCartons : $cartons === 0) {
+                $isShared = $line->shared_carton_id !== null;
+
+                if ($isShared ? ! $sharedCartons->has($line->shared_carton_id) : $cartons === 0) {
                     continue;
                 }
 
-                $packets = $line->shares_carton ? (float) $line->boxes_count : $this->packetsIn($line, $cartons);
+                $packets = $isShared ? (float) $line->boxes_count : $this->packetsIn($line, $cartons);
                 $price = round($line->price * $packets / $line->boxes_count, 2);
                 $shipped[$line->id] = ['packets' => $packets, 'price' => $price];
 
@@ -61,7 +67,7 @@ class SplitPurchaseInvoice
                     'boxes_count' => $packets,
                     'pieces_per_packet' => $line->pieces_per_packet,
                     'boxes_per_carton' => $line->boxes_per_carton,
-                    'shares_carton' => $line->shares_carton,
+                    'shared_carton_id' => $isShared ? $partCartonIds[$line->shared_carton_id] : null,
                     'carton_cbm' => $line->carton_cbm,
                     'produced_at' => $line->produced_at,
                     'price' => $price,
@@ -100,6 +106,8 @@ class SplitPurchaseInvoice
                     'boxes_count' => $group->boxes_count - $packets,
                 ]));
             }
+
+            $sharedCartons->each(fn (SharedCarton $carton) => $carton->delete());
 
             return $part;
         }));
@@ -219,16 +227,38 @@ class SplitPurchaseInvoice
     }
 
     /**
+     * The invoice's shared cartons of the given numbers, by their ID.
+     *
+     * @param  list<int>  $numbers
+     * @return Collection<int, SharedCarton>
+     *
+     * @throws ValidationException when the invoice has no shared carton of one of the numbers.
+     */
+    protected function sharedCartonsThatGo(Invoice $invoice, array $numbers): Collection
+    {
+        $cartons = $invoice->sharedCartons()->whereIn('number', $numbers)->get()->keyBy('id');
+
+        if ($cartons->count() !== count(array_unique($numbers))) {
+            throw ValidationException::withMessages([
+                'cartons' => __('invoices.validation.shared_carton_not_on_the_invoice'),
+            ]);
+        }
+
+        return $cartons;
+    }
+
+    /**
      * Every given line is on the invoice, with between zero and its own cartons, and a line of several groups sends none or all of them.
-     * A line of a shared carton is never given cartons of its own: the shared cartons go together or not at all.
+     * A line of a shared carton is never given cartons of its own: it goes with its shared carton.
      * Some cartons must go, but not all the cartons of every line: that is the whole invoice, which is added as it is.
      *
      * @param  Collection<int, InvoiceItem>  $lines
      * @param  array<int, int>  $cartonsByLine
+     * @param  Collection<int, SharedCarton>  $sharedCartons  the ones that go, by their ID.
      *
      * @throws ValidationException
      */
-    protected function ensureTheCartonsFitTheLines(Collection $lines, array $cartonsByLine, bool $withSharedCartons): void
+    protected function ensureTheCartonsFitTheLines(Collection $lines, array $cartonsByLine, Collection $sharedCartons): void
     {
         foreach ($cartonsByLine as $lineId => $cartons) {
             $line = $lines->get($lineId);
@@ -239,13 +269,13 @@ class SplitPurchaseInvoice
                 ]);
             }
 
-            if ($line->shares_carton && $cartons !== 0) {
+            if ($line->shared_carton_id !== null && $cartons !== 0) {
                 throw ValidationException::withMessages([
                     'cartons' => __('invoices.validation.split_shared_cartons_go_together'),
                 ]);
             }
 
-            if ($line->shares_carton) {
+            if ($line->shared_carton_id !== null) {
                 continue;
             }
 
@@ -262,16 +292,14 @@ class SplitPurchaseInvoice
             }
         }
 
-        $sharedCartonsGo = $withSharedCartons && $lines->contains(fn (InvoiceItem $line): bool => $line->shares_carton);
-
-        if (array_sum($cartonsByLine) === 0 && ! $sharedCartonsGo) {
+        if (array_sum($cartonsByLine) === 0 && $sharedCartons->isEmpty()) {
             throw ValidationException::withMessages([
                 'cartons' => __('invoices.validation.split_needs_some_cartons'),
             ]);
         }
 
-        $takesEveryCarton = $lines->every(fn (InvoiceItem $line): bool => $line->shares_carton
-            ? $withSharedCartons
+        $takesEveryCarton = $lines->every(fn (InvoiceItem $line): bool => $line->shared_carton_id !== null
+            ? $sharedCartons->has($line->shared_carton_id)
             : ($cartonsByLine[$line->id] ?? 0) >= (int) $line->cartons_count);
 
         if ($takesEveryCarton) {

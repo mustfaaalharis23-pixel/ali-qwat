@@ -5,7 +5,9 @@ namespace Tests\Unit;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\Item;
+use App\Models\SharedCarton;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class SharedCartonTest extends TestCase
@@ -29,163 +31,170 @@ class SharedCartonTest extends TestCase
     }
 
     /**
-     * EN: A line in a shared carton takes only its part of the carton: 5 packets of a carton that holds 25, with another item's 20 packets
-     *     filling the rest, are 0.2 of a carton, 0.02 CBM, so at $200 a CBM its 100 pieces carry $4, $0.04 a piece,
-     *     and a piece bought at $1 costs $1.04 in the end.
-     * AR: البند اللي بكارتونة مشتركة ياخذ حصته من الكارتونة بس: 5 باكيتات من كارتونة تشيل 25، والباقي تمليه 20 باكيت من مادة ثانية،
-     *     هي 0.2 كارتونة، يعني 0.02 CBM، فبسعر 200 $ للمتر قطعه الـ 100 تتحمل 4 $، يعني 0.04 $ للقطعة،
-     *     والقطعة المشتراة بـ 1 $ كلفتها النهائية 1.04 $.
+     * EN: A line takes the space and the capacity of the shared carton it is in, and only the part its packets fill: with 5 packets
+     *     of one item and 20 of another in a carton of 0.1 CBM that holds 25, the first is 0.2 of the carton, 0.02 CBM,
+     *     so at $200 a CBM its 100 pieces carry $4, $0.04 a piece, and a piece bought at $1 costs $1.04 in the end.
+     * AR: البند ياخذ حجم وتعبئة الكارتونة المشتركة اللي هو بيها، وبس الحصة اللي تمليها باكيتاته: 5 باكيتات من مادة و20 من مادة ثانية
+     *     بكارتونة حجمها 0.1 CBM تشيل 25، فالأولى 0.2 من الكارتونة، يعني 0.02 CBM، فبسعر 200 $ للمتر قطعها الـ 100 تتحمل 4 $،
+     *     يعني 0.04 $ للقطعة، والقطعة المشتراة بـ 1 $ كلفتها النهائية 1.04 $.
      */
-    public function test_a_line_in_a_shared_carton_takes_only_its_part_of_the_carton(): void
+    public function test_a_line_takes_its_part_of_the_shared_carton_it_is_in(): void
     {
         $invoice = $this->invoice();
-        $line = $this->addLine($invoice, packets: 5, sharesCarton: true);
-        $this->addLine($invoice, packets: 20, sharesCarton: true);
+        $carton = $this->sharedCarton($invoice, number: 1, holds: 25, cbm: 0.1);
+        $line = $this->addLine($invoice, packets: 5, in: $carton);
+        $this->addLine($invoice, packets: 20, in: $carton);
 
         $line->refresh();
-        $this->assertTrue($line->shares_carton);
+        $this->assertEqualsWithDelta(25, $line->boxes_per_carton, 0.000001);
+        $this->assertEqualsWithDelta(0.1, $line->carton_cbm, 0.000001);
         $this->assertEqualsWithDelta(0.2, $line->cartons_count, 0.000001);
         $this->assertEqualsWithDelta(0.02, $line->cbm, 0.000001);
         $this->assertEqualsWithDelta(4, $line->transport_cost_usd, 0.000001);
-        $this->assertEqualsWithDelta(0.04, $line->transport_cost_per_piece_usd, 0.000001);
         $this->assertEqualsWithDelta(1.04, $line->final_unit_cost_usd, 0.000001);
     }
 
     /**
-     * EN: Five items of 5 packets each share one carton of 25: together they are exactly 1 carton, 0.1 CBM, and $20 of transport
-     *     on the invoice, not 5 cartons and $100.
-     * AR: خمس مواد كل وحدة 5 باكيتات تتشارك كارتونة وحدة تشيل 25: سوا يطلعن كارتونة وحدة بالضبط، 0.1 CBM، ونقل الفاتورة 20 $،
-     *     مو 5 كراتين و100 $.
+     * EN: The empty space of a shared carton is divided on the items in it, each by its packets: 7 and 9 packets in a carton that
+     *     holds 25 count as one whole carton, 0.4375 and 0.5625 of it, so its $20 of transport is $8.75 and $11.25.
+     * AR: فراغ الكارتونة المشتركة يتوزع على موادها، كل وحدة حسب باكيتاتها: 7 و9 باكيتات بكارتونة تشيل 25 تنحسب كارتونة كاملة،
+     *     0.4375 و0.5625 منها، فنقلها 20 $ ينقسم 8.75 $ و11.25 $.
      */
-    public function test_the_lines_of_a_shared_carton_add_up_to_the_carton(): void
+    public function test_the_empty_space_of_a_shared_carton_is_divided_by_the_packets_of_each_line(): void
     {
         $invoice = $this->invoice();
+        $carton = $this->sharedCarton($invoice, number: 1, holds: 25, cbm: 0.1);
+        $first = $this->addLine($invoice, packets: 7, in: $carton);
+        $second = $this->addLine($invoice, packets: 9, in: $carton);
 
-        foreach (range(1, 5) as $ignored) {
-            $this->addLine($invoice, packets: 5, sharesCarton: true);
-        }
-
-        $invoice->refresh();
-        $this->assertEqualsWithDelta(1, $invoice->items()->sum('cartons_count'), 0.000001);
-        $this->assertEqualsWithDelta(0.1, $invoice->cbm, 0.000001);
-        $this->assertEqualsWithDelta(20, $invoice->transport_cost_usd, 0.000001);
-    }
-
-    /**
-     * EN: Items packed differently share a carton by the part each fills: 10 packets of an item packed 25 a carton (0.4)
-     *     and 12 packets of an item packed 20 a carton (0.6) fill one carton.
-     * AR: المواد اللي تعبئتها مختلفة تتشارك الكارتونة بقد ما كل وحدة تملي منها: 10 باكيتات من مادة تعبئتها 25 بالكارتونة (0.4)
-     *     و12 باكيت من مادة تعبئتها 20 بالكارتونة (0.6) يملن كارتونة وحدة.
-     */
-    public function test_items_packed_differently_share_a_carton_by_the_part_each_fills(): void
-    {
-        $invoice = $this->invoice();
-        $first = $this->addLine($invoice, packets: 10, boxesPerCarton: 25, sharesCarton: true);
-        $second = $this->addLine($invoice, packets: 12, boxesPerCarton: 20, sharesCarton: true);
-
-        $this->assertEqualsWithDelta(0.4, $first->fresh()->cartons_count, 0.000001);
-        $this->assertEqualsWithDelta(0.6, $second->fresh()->cartons_count, 0.000001);
-        $this->assertEqualsWithDelta(1, $invoice->items()->sum('cartons_count'), 0.000001);
-    }
-
-    /**
-     * EN: The empty space of a shared carton is divided on the items in it, each by the part it fills: 7 packets of an item packed 25
-     *     a carton (0.28) and 9 packets of an item packed 20 a carton (0.45) fill 0.73 of a carton, which counts as a whole one.
-     *     So they are 0.383562 and 0.616438 of it, and its $20 of transport is $7.67 on the first and $12.33 on the second.
-     * AR: فراغ الكارتونة المشتركة يتوزع على المواد اللي بيها، كل وحدة بقد حصتها: 7 باكيتات من مادة تعبئتها 25 (0.28)
-     *     و9 باكيتات من مادة تعبئتها 20 (0.45) يملن 0.73 كارتونة، وتنحسب كارتونة كاملة.
-     *     فتصير حصصهن 0.383562 و0.616438، ونقلها 20 $ ينقسم 7.67 $ على الأولى و12.33 $ على الثانية.
-     */
-    public function test_the_empty_space_of_a_shared_carton_is_divided_by_the_part_each_line_fills(): void
-    {
-        $invoice = $this->invoice();
-        $first = $this->addLine($invoice, packets: 7, boxesPerCarton: 25, sharesCarton: true);
-        $second = $this->addLine($invoice, packets: 9, boxesPerCarton: 20, sharesCarton: true);
-
-        $this->assertEqualsWithDelta(0.383562, $first->fresh()->cartons_count, 0.000001);
-        $this->assertEqualsWithDelta(0.616438, $second->fresh()->cartons_count, 0.000001);
-        $this->assertEqualsWithDelta(7.671233, $first->fresh()->transport_cost_usd, 0.000001);
-        $this->assertEqualsWithDelta(12.328767, $second->fresh()->transport_cost_usd, 0.000001);
+        $this->assertPart($first, cartons: 0.4375, transport: 8.75);
+        $this->assertPart($second, cartons: 0.5625, transport: 11.25);
         $this->assertEqualsWithDelta(0.1, $invoice->fresh()->cbm, 0.000001);
-        $this->assertEqualsWithDelta(20, $invoice->fresh()->transport_cost_usd, 0.000001);
     }
 
     /**
-     * EN: Shared lines that fill more than one carton are rounded up together, not each alone: 1.2 and 1.1 cartons are 2.3,
-     *     which counts as 3 cartons and $60 of transport, divided 1.565217 and 1.434783.
-     * AR: البنود المشتركة اللي تملي أكثر من كارتونة تتقرّب لفوق سوا، مو كل بند وحده: 1.2 و1.1 كارتونة هي 2.3،
-     *     وتنحسب 3 كراتين ونقلها 60 $، تنقسم 1.565217 و1.434783.
+     * EN: Each shared carton is counted alone, with its own space and only its own items: carton 1 (0.1 CBM, holds 25) has 10 packets
+     *     of one item, and carton 2 (0.08 CBM, holds 20) has 6 and 4 packets of two. Each is a whole carton, though together they
+     *     would fill only 0.9 of one: $20 on the item of the first, and $9.60 and $6.40 on the items of the second, 0.18 CBM in all.
+     * AR: كل كارتونة مشتركة تنحسب وحدها، بحجمها وبموادها بس: كارتونة 1 (0.1 CBM، تشيل 25) بيها 10 باكيتات من مادة، وكارتونة 2
+     *     (0.08 CBM، تشيل 20) بيها 6 و4 باكيتات من مادتين. كل وحدة كارتونة كاملة، مع إن مجموعهن سوا يملي 0.9 بس:
+     *     20 $ على مادة الأولى، و9.60 $ و6.40 $ على مواد الثانية، والمجموع 0.18 CBM.
      */
-    public function test_several_shared_cartons_are_rounded_up_together(): void
+    public function test_each_shared_carton_of_an_invoice_is_counted_alone(): void
     {
         $invoice = $this->invoice();
-        $first = $this->addLine($invoice, packets: 30, boxesPerCarton: 25, sharesCarton: true);
-        $second = $this->addLine($invoice, packets: 22, boxesPerCarton: 20, sharesCarton: true);
+        $one = $this->sharedCarton($invoice, number: 1, holds: 25, cbm: 0.1);
+        $two = $this->sharedCarton($invoice, number: 2, holds: 20, cbm: 0.08);
+        $alone = $this->addLine($invoice, packets: 10, in: $one);
+        $six = $this->addLine($invoice, packets: 6, in: $two);
+        $four = $this->addLine($invoice, packets: 4, in: $two);
 
-        $this->assertEqualsWithDelta(1.565217, $first->fresh()->cartons_count, 0.000001);
-        $this->assertEqualsWithDelta(1.434783, $second->fresh()->cartons_count, 0.000001);
-        $this->assertEqualsWithDelta(60, $invoice->fresh()->transport_cost_usd, 0.000001);
+        $this->assertPart($alone, cartons: 1, transport: 20);
+        $this->assertPart($six, cartons: 0.6, transport: 9.6);
+        $this->assertPart($four, cartons: 0.4, transport: 6.4);
+        $this->assertEqualsWithDelta(0.18, $invoice->fresh()->cbm, 0.000001);
     }
 
     /**
-     * EN: A full shared carton stays one carton: 3, 6, 7, 7, and 7 packets of a carton that holds 30 add up to a hair over 1
-     *     in the computer's arithmetic, and that must not become 2 cartons.
-     * AR: الكارتونة المشتركة المليانة تبقى كارتونة وحدة: 3 و6 و7 و7 و7 باكيتات من كارتونة تشيل 30 يطلع مجموعهن بحساب الكمبيوتر
-     *     أكثر من 1 بشعرة، وهذا ما لازم يصير كارتونتين.
+     * EN: Changing or deleting a line changes what the others in its carton carry, down to the cost of their stock, and leaves the other
+     *     cartons as they are: with 10 and 10 packets of a carton that holds 25 a piece of the first costs $1.05, with 10 and 15 it is
+     *     $1.04, and alone it is $1.10. The item alone in carton 2 costs $1.10 all along.
+     * AR: تعديل أو حذف بند يغيّر اللي يتحمله الباقي بكارتونته، لحد كلفة مخزونهم، والكراتين الثانية تبقى مثل ما هي: 10 و10 باكيتات من
+     *     كارتونة تشيل 25 يعني قطعة الأول 1.05 $، و10 و15 تصير 1.04 $، ووحده 1.10 $. والمادة اللي وحدها بكارتونة 2 تبقى 1.10 $ طول الوقت.
      */
-    public function test_a_full_shared_carton_does_not_become_two_by_a_rounding_error(): void
+    public function test_changing_a_line_updates_only_the_lines_of_its_shared_carton(): void
     {
         $invoice = $this->invoice();
-
-        foreach ([3, 6, 7, 7, 7] as $packets) {
-            $this->addLine($invoice, packets: $packets, boxesPerCarton: 30, sharesCarton: true);
-        }
-
-        $this->assertEqualsWithDelta(1, $invoice->items()->sum('cartons_count'), 0.000001);
-        $this->assertEqualsWithDelta(20, $invoice->fresh()->transport_cost_usd, 0.000001);
-    }
-
-    /**
-     * EN: Changing or deleting one shared line changes what the other carries, down to the cost of its stock: with 10 and 10 packets
-     *     of a carton that holds 25 the first line is half the carton and its piece costs $1.05. When the second becomes 15 packets
-     *     the first is 0.4 and its piece costs $1.04, and when the second is deleted the first carries the whole carton and its piece costs $1.10.
-     * AR: تعديل أو حذف بند مشترك يغيّر اللي يتحمله البند الثاني، لحد كلفة مخزونه: 10 و10 باكيتات من كارتونة تشيل 25
-     *     يعني البند الأول نص الكارتونة وقطعته كلفتها 1.05 $. إذا الثاني صار 15 باكيت يصير الأول 0.4 وقطعته 1.04 $،
-     *     وإذا انحذف الثاني يتحمل الأول الكارتونة كاملة وقطعته تصير 1.10 $.
-     */
-    public function test_changing_a_shared_line_updates_the_cost_of_the_others(): void
-    {
-        $invoice = $this->invoice();
-        $first = $this->addLine($invoice, packets: 10, sharesCarton: true);
-        $second = $this->addLine($invoice, packets: 10, sharesCarton: true);
+        $one = $this->sharedCarton($invoice, number: 1, holds: 25, cbm: 0.1);
+        $first = $this->addLine($invoice, packets: 10, in: $one);
+        $second = $this->addLine($invoice, packets: 10, in: $one);
+        $elsewhere = $this->addLine($invoice, packets: 10, in: $this->sharedCarton($invoice, number: 2, holds: 25, cbm: 0.1));
         $this->assertLineCosts($first, cartons: 0.5, finalPieceCost: 1.05);
 
         $second->update(['boxes_count' => 15, 'price' => 15 * 20 * 7]);
         $this->assertLineCosts($first, cartons: 0.4, finalPieceCost: 1.04);
+        $this->assertLineCosts($elsewhere, cartons: 1, finalPieceCost: 1.10);
 
         $second->delete();
         $this->assertLineCosts($first, cartons: 1, finalPieceCost: 1.10);
-        $this->assertEqualsWithDelta(20, $invoice->fresh()->transport_cost_usd, 0.000001);
+        $this->assertLineCosts($elsewhere, cartons: 1, finalPieceCost: 1.10);
     }
 
     /**
-     * EN: Taking a line out of the shared carton counts a whole carton for it, and the line left behind carries the shared carton alone:
-     *     5 and 20 packets of a carton that holds 25 go from $4 and $16 of transport to $20 each.
-     * AR: إذا انشال البند من الكارتونة المشتركة تنحسب إله كارتونة كاملة، والبند الباقي يتحمل الكارتونة المشتركة وحده:
-     *     5 و20 باكيت من كارتونة تشيل 25 يتحول نقلهن من 4 $ و16 $ إلى 20 $ لكل واحد.
+     * EN: Changing the space of the shared carton changes the cost of the items in it: with 10 and 15 packets of a carton of 0.1 CBM,
+     *     a piece of the first costs $1.04, and at 0.2 CBM it is $1.08.
+     * AR: تعديل حجم الكارتونة المشتركة يغيّر كلفة المواد اللي بيها: 10 و15 باكيت بكارتونة حجمها 0.1 CBM، قطعة الأول 1.04 $،
+     *     وإذا الحجم صار 0.2 CBM تصير 1.08 $.
      */
-    public function test_taking_a_line_out_of_the_shared_carton_counts_a_whole_carton_for_each(): void
+    public function test_changing_the_space_of_a_shared_carton_updates_the_cost_of_its_lines(): void
     {
         $invoice = $this->invoice();
-        $taken = $this->addLine($invoice, packets: 5, sharesCarton: true);
-        $left = $this->addLine($invoice, packets: 20, sharesCarton: true);
+        $carton = $this->sharedCarton($invoice, number: 1, holds: 25, cbm: 0.1);
+        $first = $this->addLine($invoice, packets: 10, in: $carton);
+        $this->addLine($invoice, packets: 15, in: $carton);
+        $this->assertLineCosts($first, cartons: 0.4, finalPieceCost: 1.04);
 
-        $taken->fresh()->update(['shares_carton' => false]);
+        $carton->update(['carton_cbm' => 0.2]);
 
-        $this->assertEqualsWithDelta(1, $taken->fresh()->cartons_count, 0.000001);
-        $this->assertEqualsWithDelta(20, $taken->fresh()->transport_cost_usd, 0.000001);
-        $this->assertEqualsWithDelta(1, $left->fresh()->cartons_count, 0.000001);
-        $this->assertEqualsWithDelta(20, $left->fresh()->transport_cost_usd, 0.000001);
+        $this->assertLineCosts($first, cartons: 0.4, finalPieceCost: 1.08);
+        $this->assertEqualsWithDelta(0.2, $invoice->fresh()->cbm, 0.000001);
+    }
+
+    /**
+     * EN: Moving a line to another shared carton divides both again: 5 packets leave carton 1, whose 20 packets then carry it alone,
+     *     and join the 10 packets of carton 2, a third and two thirds of it. Taken out of any shared carton, the line is a whole carton.
+     * AR: نقل بند لكارتونة مشتركة ثانية يوزع الثنتين من جديد: 5 باكيتات تطلع من كارتونة 1، فباكيتاتها الـ 20 تتحملها وحدها،
+     *     وتدخل ويا 10 باكيتات بكارتونة 2، يعني ثلث وثلثين. وإذا انشال البند من كل الكراتين المشتركة يصير كارتونة كاملة.
+     */
+    public function test_moving_a_line_between_shared_cartons_divides_both_again(): void
+    {
+        $invoice = $this->invoice();
+        $one = $this->sharedCarton($invoice, number: 1, holds: 25, cbm: 0.1);
+        $two = $this->sharedCarton($invoice, number: 2, holds: 25, cbm: 0.1);
+        $moved = $this->addLine($invoice, packets: 5, in: $one);
+        $left = $this->addLine($invoice, packets: 20, in: $one);
+        $joined = $this->addLine($invoice, packets: 10, in: $two);
+        $this->assertPart($left, cartons: 0.8, transport: 16);
+
+        $moved->fresh()->update(['shared_carton_id' => $two->id]);
+        $this->assertPart($left, cartons: 1, transport: 20);
+        $this->assertPart($moved, cartons: 0.333333, transport: 6.666667);
+        $this->assertPart($joined, cartons: 0.666667, transport: 13.333333);
+
+        $moved->fresh()->update(['shared_carton_id' => null]);
+        $this->assertPart($moved, cartons: 1, transport: 20);
+        $this->assertPart($joined, cartons: 1, transport: 20);
+    }
+
+    /**
+     * EN: A line cannot be in a shared carton of another invoice.
+     * AR: البند ما يصير بكارتونة مشتركة مال فاتورة ثانية.
+     */
+    public function test_a_line_cannot_be_in_a_shared_carton_of_another_invoice(): void
+    {
+        $carton = $this->sharedCarton($this->invoice(), number: 1, holds: 25, cbm: 0.1);
+        $invoice = $this->invoice();
+
+        try {
+            $this->addLine($invoice, packets: 5, in: $carton);
+            $this->fail('The line must be refused.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('shared_carton_id', $exception->errors());
+        }
+
+        $this->assertSame(0, $invoice->items()->count());
+    }
+
+    /**
+     * EN: Checks a line's part of the cartons and the transport it carries in dollars.
+     * AR: يتأكد من حصة البند من الكراتين والنقل اللي يتحمله بالدولار.
+     */
+    private function assertPart(InvoiceItem $line, float $cartons, float $transport): void
+    {
+        $line = $line->fresh();
+
+        $this->assertEqualsWithDelta($cartons, $line->cartons_count, 0.000001);
+        $this->assertEqualsWithDelta($transport, $line->transport_cost_usd, 0.000001);
     }
 
     /**
@@ -211,23 +220,30 @@ class SharedCartonTest extends TestCase
     }
 
     /**
-     * EN: Adds a line of a new item: the given packets of 20 pieces at 7 yuan a piece ($1), in cartons of 0.1 CBM that hold
-     *     the given packets, in a shared carton or not.
-     * AR: يضيف بند لمادة جديدة: الباكيتات المحددة، كل باكيت 20 قطعة بـ 7 يوان للقطعة (1 $)، بكراتين حجمها 0.1 CBM تشيل
-     *     الباكيتات المحددة، بكارتونة مشتركة أو لا.
+     * EN: Adds a shared carton to the invoice: its number, the packets it holds, and its space in CBM.
+     * AR: يضيف كارتونة مشتركة للفاتورة: رقمها، وكم باكيت تشيل، وحجمها بالـ CBM.
      */
-    private function addLine(Invoice $invoice, float $packets, float $boxesPerCarton = 25, bool $sharesCarton = false): InvoiceItem
+    private function sharedCarton(Invoice $invoice, int $number, float $holds, float $cbm): SharedCarton
+    {
+        return $invoice->sharedCartons()->create(['number' => $number, 'boxes_per_carton' => $holds, 'carton_cbm' => $cbm]);
+    }
+
+    /**
+     * EN: Adds a line of a new item: the given packets of 20 pieces at 7 yuan a piece ($1), in the given shared carton,
+     *     or in its own cartons of 0.1 CBM that hold 25 packets.
+     * AR: يضيف بند لمادة جديدة: الباكيتات المحددة، كل باكيت 20 قطعة بـ 7 يوان للقطعة (1 $)، بالكارتونة المشتركة المحددة،
+     *     أو بكراتينه هو حجمها 0.1 CBM وتشيل 25 باكيت.
+     */
+    private function addLine(Invoice $invoice, float $packets, ?SharedCarton $in = null): InvoiceItem
     {
         return InvoiceItem::factory()->create([
             'invoice_id' => $invoice->id,
             'specific_description_id' => Item::factory()->create()->specificDescription->id,
             'boxes_count' => $packets,
             'pieces_per_packet' => 20,
-            'boxes_per_carton' => $boxesPerCarton,
-            'carton_cbm' => 0.1,
             'unit_cost' => 7,
             'price' => $packets * 20 * 7,
-            'shares_carton' => $sharesCarton,
+            ...($in === null ? ['boxes_per_carton' => 25, 'carton_cbm' => 0.1] : ['shared_carton_id' => $in->id]),
         ])->fresh();
     }
 }

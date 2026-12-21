@@ -26,7 +26,7 @@ interface ExcelLine {
     packets: number | null;
     pieces_per_packet: number | null;
     boxes_per_carton: number | null;
-    shares_carton: boolean;
+    shared_carton_number: number | null;
     cartons: number | null;
     carton_cbm: number | null;
     unit_cost: number | null;
@@ -36,8 +36,16 @@ interface ExcelLine {
     issues: ExcelIssue[];
 }
 
+/** A shared carton of the file, with the capacity and space its rows write for it. */
+export interface ImportedCarton {
+    number: number;
+    boxes_per_carton: number | null;
+    carton_cbm: number | null;
+}
+
 interface ExcelResult {
     lines: ExcelLine[];
+    shared_cartons: ImportedCarton[];
     issues: ExcelIssue[];
     summary: {
         written: { packets: number | null; cartons: number | null; amount: number | null };
@@ -53,7 +61,7 @@ export interface ImportedLine {
     boxes_count: number | null;
     pieces_per_packet: number | null;
     boxes_per_carton: number | null;
-    shares_carton: boolean;
+    shared_carton_number: number | null;
     carton_cbm: number | null;
     unit_cost: number | null;
     colors: { color_id: number | null; color_label: string; pieces: number }[];
@@ -76,7 +84,7 @@ const rowsText = (rows: number[]) => (rows.length > 1 && rows.every((row, index)
  * "Upload from Excel" on a new purchase invoice: the supplier's order is read on the server, reviewed here (its totals against
  * what was read, the items and colors to match, and what is wrong in each line), and only then goes into the form's lines.
  */
-export function ExcelImport({ onFill, trigger }: { onFill: (lines: ImportedLine[]) => void; trigger?: (choose: () => void, reading: boolean) => ReactNode }) {
+export function ExcelImport({ onFill, trigger }: { onFill: (lines: ImportedLine[], cartons: ImportedCarton[]) => void; trigger?: (choose: () => void, reading: boolean) => ReactNode }) {
     const t = useT();
     const input = useRef<HTMLInputElement>(null);
     const dragDepth = useRef(0);
@@ -186,8 +194,8 @@ export function ExcelImport({ onFill, trigger }: { onFill: (lines: ImportedLine[
                     name={review.name}
                     result={review.result}
                     onClose={() => setReview(null)}
-                    onFill={(lines) => {
-                        onFill(lines);
+                    onFill={(lines, cartons) => {
+                        onFill(lines, cartons);
                         setReview(null);
                     }}
                 />
@@ -196,7 +204,7 @@ export function ExcelImport({ onFill, trigger }: { onFill: (lines: ImportedLine[
     );
 }
 
-function ExcelReview({ name, result, onClose, onFill }: { name: string; result: ExcelResult; onClose: () => void; onFill: (lines: ImportedLine[]) => void }) {
+function ExcelReview({ name, result, onClose, onFill }: { name: string; result: ExcelResult; onClose: () => void; onFill: (lines: ImportedLine[], cartons: ImportedCarton[]) => void }) {
     const t = useT();
     const label = (key: string, replace?: Record<string, string | number>) => t(`admin/purchases.excel.${key}`, replace);
     const [items, setItems] = useState<Record<string, Choice>>({});
@@ -228,7 +236,7 @@ function ExcelReview({ name, result, onClose, onFill }: { name: string; result: 
                 boxes_count: line.packets,
                 pieces_per_packet: line.pieces_per_packet,
                 boxes_per_carton: line.boxes_per_carton,
-                shares_carton: Boolean(line.shares_carton),
+                shared_carton_number: line.shared_carton_number,
                 carton_cbm: line.carton_cbm,
                 unit_cost: line.unit_cost,
                 colors: line.colors.map((color) => {
@@ -237,6 +245,7 @@ function ExcelReview({ name, result, onClose, onFill }: { name: string; result: 
                 }),
                 groups: line.groups.map((group) => ({ lens_power_id: group.lens_power_id, lens_power_label: inHundreds(group.power), packets: group.packets })),
             })),
+            result.shared_cartons,
         );
 
     return (
@@ -441,7 +450,7 @@ function LineReview({ line, issues, item, colors }: { line: ExcelLine; issues: E
         [label('packets'), number(line.packets)],
         [label('pieces_per_packet'), number(line.pieces_per_packet)],
         [label('boxes_per_carton'), number(line.boxes_per_carton)],
-        [label('cartons'), line.shares_carton ? `${number(line.cartons)} · ${label('shares_carton')}` : number(line.cartons)],
+        [label('cartons'), line.shared_carton_number !== null ? `${number(line.cartons)} · ${label('shared_carton')} ${number(line.shared_carton_number)}` : number(line.cartons)],
         [label('carton_cbm'), number(line.carton_cbm, 6)],
         [label('unit_cost'), yuan(line.unit_cost)],
         [label('amount'), yuan(line.amount)],
@@ -553,7 +562,7 @@ function IssueList({ issues }: { issues: ExcelIssue[] }) {
  * How a new invoice's lines are entered, offered before the first line: from the supplier's Excel file (the faster way,
  * read and checked first) or typed by hand. Either way the other stays one click away.
  */
-export function EntryChoice({ onFill, onManual }: { onFill: (lines: ImportedLine[]) => void; onManual: () => void }) {
+export function EntryChoice({ onFill, onManual }: { onFill: (lines: ImportedLine[], cartons: ImportedCarton[]) => void; onManual: () => void }) {
     const t = useT();
     const label = (key: string) => t(`admin/purchases.excel.entry.${key}`);
 

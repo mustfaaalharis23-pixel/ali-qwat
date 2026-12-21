@@ -715,6 +715,16 @@ class Invoice extends BaseModel
     }
 
     /**
+     * The shared cartons of this purchase invoice, each holding packets of several of its lines.
+     *
+     * @return HasMany<SharedCarton, $this>
+     */
+    public function sharedCartons(): HasMany
+    {
+        return $this->hasMany(SharedCarton::class);
+    }
+
+    /**
      * The payoffs of this purchase invoice.
      *
      * @return HasMany<Payoff, $this>

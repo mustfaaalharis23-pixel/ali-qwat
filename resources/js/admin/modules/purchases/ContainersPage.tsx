@@ -447,8 +447,8 @@ interface SplitLine {
     image_url: string | null;
     /** A line of a shared carton fills only a part of it, such as 0.4 of a carton. */
     cartons_count: number;
-    /** In a shared carton, which holds other items too: the shared cartons go together or not at all. */
-    shares_carton: boolean;
+    /** The shared carton the line is in with other items: it goes with it whole, or stays with it. */
+    shared_carton_number: number | null;
     boxes_count: number;
     boxes_per_carton: number;
     pieces_per_packet: number;
@@ -459,13 +459,22 @@ interface SplitLine {
     packets_by_cartons: number[];
 }
 
+/** A carton that holds several lines of the invoice. */
+interface SplitSharedCarton {
+    number: number;
+    boxes_per_carton: number;
+    carton_cbm: number;
+    packets: number;
+    lines_count: number;
+}
+
 /** Ships part of an invoice in this container: the cartons of each line that go become a new invoice in it. */
 function AddPartDialog({ containerId, onClose }: { containerId: number; onClose: () => void }) {
     const t = useT();
     const key = (name: string, replace = {}) => t(`filament/resources/container.actions.add_part_of_invoice.${name}`, replace);
     const [invoiceId, setInvoiceId] = useState<number | null>(null);
     const [cartons, setCartons] = useState<Record<number, string>>({});
-    const [withSharedCartons, setWithSharedCartons] = useState(false);
+    const [goingCartons, setGoingCartons] = useState<number[]>([]);
     const [search, setSearch] = useState('');
     const { data: invoices, isLoading } = useQuery({ queryKey: ['options', 'splittable', containerId], queryFn: () => api.get<{ data: InvoiceChoice[] }>(`/containers/${containerId}/splittable`) });
     const term = search.trim().toLowerCase();
@@ -474,16 +483,15 @@ function AddPartDialog({ containerId, onClose }: { containerId: number; onClose:
     const choose = (id: number | null) => {
         setInvoiceId(id);
         setCartons({});
-        setWithSharedCartons(false);
+        setGoingCartons([]);
     };
     const { data: lines, isFetching } = useQuery({
         queryKey: ['options', 'splittable-lines', containerId, invoiceId],
-        queryFn: () => api.get<{ lines: SplitLine[] }>(`/containers/${containerId}/splittable/${invoiceId}`),
+        queryFn: () => api.get<{ lines: SplitLine[]; shared_cartons: SplitSharedCarton[] }>(`/containers/${containerId}/splittable/${invoiceId}`),
         enabled: invoiceId !== null,
     });
-    const sharedLines = (lines?.lines ?? []).filter((line) => line.shares_carton);
-    const sharedCartons = sharedLines.reduce((sum, line) => sum + line.cartons_count, 0);
-    const split = useSave((body: { invoice_id: number; cartons: Record<number, number>; shared_cartons: boolean }) => api.post<{ message: string }>(`/containers/${containerId}/split`, body), {
+    const sharedCartons = lines?.shared_cartons ?? [];
+    const split = useSave((body: { invoice_id: number; cartons: Record<number, number>; shared_cartons: number[] }) => api.post<{ message: string }>(`/containers/${containerId}/split`, body), {
         invalidate: ['list', 'record', 'metric', 'options'],
         onSuccess: (result) => {
             toast.success(result.message);
@@ -492,10 +500,11 @@ function AddPartDialog({ containerId, onClose }: { containerId: number; onClose:
     });
 
     const preview = (line: SplitLine): Fact[] => {
-        if (line.shares_carton) {
-            return withSharedCartons
-                ? [{ text: key('preview.shared_goes'), tone: 'success', icon: <Truck className="size-3" /> }]
-                : [{ text: key('preview.shared_stays'), tone: 'gray', icon: <Archive className="size-3" /> }];
+        if (line.shared_carton_number !== null) {
+            const carton = { number: number(line.shared_carton_number) };
+            return goingCartons.includes(line.shared_carton_number)
+                ? [{ text: key('preview.shared_goes', carton), tone: 'success', icon: <Truck className="size-3" /> }]
+                : [{ text: key('preview.shared_stays', carton), tone: 'gray', icon: <Archive className="size-3" /> }];
         }
         const value = Math.trunc(toNumber(cartons[line.id]));
         const amounts = (c: number, p: number) => ({ cartons: number(c), packets: number(p), pieces: number(p * line.pieces_per_packet) });
@@ -528,7 +537,7 @@ function AddPartDialog({ containerId, onClose }: { containerId: number; onClose:
                             split.mutate({
                                 invoice_id: invoiceId,
                                 cartons: Object.fromEntries(Object.entries(cartons).filter(([, value]) => value !== '').map(([id, value]) => [id, Math.trunc(toNumber(value))])),
-                                shared_cartons: withSharedCartons && sharedLines.length > 0,
+                                shared_cartons: goingCartons,
                             })
                         }
                     >
@@ -567,14 +576,18 @@ function AddPartDialog({ containerId, onClose }: { containerId: number; onClose:
                     </div>
                 )}
                 {isFetching && <p className="text-sm text-muted">…</p>}
-                {sharedLines.length > 0 && (
-                    <div className="rounded-xl border border-line bg-subtle/60 p-3">
-                        <Checkbox
-                            label={key('shared_cartons')}
-                            hint={key('shared_cartons_hint', { cartons: number(sharedCartons), lines: number(sharedLines.length) })}
-                            checked={withSharedCartons}
-                            onChange={setWithSharedCartons}
-                        />
+                {sharedCartons.length > 0 && (
+                    <div className="space-y-3 rounded-xl border border-line bg-subtle/60 p-3">
+                        <p className="text-[13px] font-medium">{key('shared_cartons')}</p>
+                        {sharedCartons.map((carton) => (
+                            <Checkbox
+                                key={carton.number}
+                                label={key('line.shared', { number: number(carton.number) })}
+                                hint={key('shared_cartons_hint', { packets: number(carton.packets), lines: number(carton.lines_count) })}
+                                checked={goingCartons.includes(carton.number)}
+                                onChange={(goes) => setGoingCartons(goes ? [...goingCartons, carton.number] : goingCartons.filter((other) => other !== carton.number))}
+                            />
+                        ))}
                     </div>
                 )}
                 {lines?.lines.map((line) => (
@@ -586,14 +599,14 @@ function AddPartDialog({ containerId, onClose }: { containerId: number; onClose:
                                 facts={[
                                     ...line.groups.map((group): Fact => ({ text: group, tone: 'accent' })),
                                     ...(line.colors ? [{ text: line.colors, tone: 'gray' } as Fact] : []),
-                                    ...(line.shares_carton ? [{ text: key('line.shared'), tone: 'warning' } as Fact] : []),
+                                    ...(line.shared_carton_number !== null ? [{ text: key('line.shared', { number: number(line.shared_carton_number) }), tone: 'accent' } as Fact] : []),
                                     { text: key('line.cartons', { value: number(line.cartons_count) }), tone: 'info' },
                                     { text: key('line.packets_per_carton', { value: number(line.boxes_per_carton) }), tone: 'gray' },
                                     { text: key('line.pieces_per_packet', { value: number(line.pieces_per_packet) }), tone: 'gray' },
                                     { text: key('line.pieces', { value: number(line.quantity) }), tone: 'gray' },
                                 ]}
                             />
-                            {line.shares_carton ? (
+                            {line.shared_carton_number !== null ? (
                                 <Facts facts={preview(line)} />
                             ) : (
                                 <Field label={key('cartons')} hint={<Facts facts={preview(line)} />}>

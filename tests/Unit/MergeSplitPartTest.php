@@ -12,6 +12,7 @@ use App\Models\InvoiceItem;
 use App\Models\Item;
 use App\Models\LensPower;
 use App\Models\Payoff;
+use App\Models\SharedCarton;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -301,41 +302,52 @@ class MergeSplitPartTest extends TestCase
     }
 
     /**
-     * EN: Given a regular line of 100 packets in 10 cartons of 0.2 CBM, and two lines of 4 and 6 packets that share one carton of 10,
-     *     whose shared carton was split off into a part. The part is merged back.
-     *     Then the original has its three lines again, the two that came back are still shared (1 carton together),
-     *     and the original is 11 cartons, 2.2 CBM, again.
-     * AR: بند عادي 100 باكيت بـ 10 كراتين حجم الوحدة 0.2 CBM، وبندين 4 و6 باكيتات يتشاركن كارتونة وحدة تشيل 10،
-     *     وكارتونتهم المشتركة انفصلت لجزء. الجزء يرجع للأصلية.
-     *     فالأصلية ترجع بيها بنودها الثلاثة، والبندين الراجعين يبقن مشتركات (كارتونة وحدة سوا)،
-     *     والأصلية ترجع 11 كارتونة، يعني 2.2 CBM.
+     * EN: Given a regular line of 100 packets in 10 cartons of 0.2 CBM, and two lines of 4 and 6 packets in shared carton 1
+     *     (0.2 CBM, holds 10), which was split off into a part. The part is merged back.
+     *     Then the original has its three lines and its carton 1 again, with the two lines in it, and is 11 cartons, 2.2 CBM, again.
+     * AR: بند عادي 100 باكيت بـ 10 كراتين حجم الوحدة 0.2 CBM، وبندين 4 و6 باكيتات بالكارتونة المشتركة 1 (0.2 CBM، تشيل 10)
+     *     انفصلت لجزء. الجزء يرجع للأصلية.
+     *     فالأصلية ترجع بيها بنودها الثلاثة وكارتونتها 1 والبندين بيها، وترجع 11 كارتونة، يعني 2.2 CBM.
      */
-    public function test_the_lines_of_a_shared_carton_come_back_still_shared(): void
+    public function test_a_shared_carton_comes_back_with_its_lines(): void
     {
         $invoice = $this->purchaseInvoice();
         $regular = $this->addLine($invoice, boxesCount: 100, boxQuantity: 12, boxesPerCarton: 10, cartonCbm: 0.2, unitCost: 1);
-        foreach ([4, 6] as $packets) {
-            InvoiceItem::factory()->create([
-                'invoice_id' => $invoice->id,
-                'specific_description_id' => Item::factory()->create()->specificDescription->id,
-                'boxes_count' => $packets,
-                'pieces_per_packet' => 12,
-                'boxes_per_carton' => 10,
-                'carton_cbm' => 0.2,
-                'price' => $packets * 12,
-                'shares_carton' => true,
-            ]);
-        }
-        $part = (new SplitPurchaseInvoice)->handle($invoice, Container::factory()->create(), [], withSharedCartons: true);
+        $this->addSharedCarton($invoice, number: 1, packets: [4, 6]);
+        $part = (new SplitPurchaseInvoice)->handle($invoice, Container::factory()->create(), [], [1]);
 
         $original = $this->merge($part)->fresh();
 
+        $carton = $original->sharedCartons()->sole();
+        $this->assertSame(1, $carton->number);
         $lines = $original->items()->orderBy('boxes_count')->get();
         $this->assertEquals([4, 6, 100], $lines->pluck('boxes_count')->all());
-        $this->assertSame([true, true, false], $lines->pluck('shares_carton')->all());
+        $this->assertSame([$carton->id, $carton->id, null], $lines->pluck('shared_carton_id')->all());
         $this->assertEqualsWithDelta(11, $lines->sum('cartons_count'), 0.000001);
         $this->assertEqualsWithDelta(2.2, $original->cbm, 0.000001);
         $this->assertEquals(100, $regular->fresh()->boxes_count);
+    }
+
+    /**
+     * EN: A shared carton whose number was taken while it was away comes back with the next free number, and the two are not mixed:
+     *     carton 1 (4 and 6 packets) goes into a part, a new carton 1 (3 packets) is added to the original, and the merge
+     *     brings the first back as carton 2 with its own two lines.
+     * AR: الكارتونة المشتركة اللي انأخذ رقمها وهي برا ترجع بأول رقم فارغ، والثنتين ما يختلطن: كارتونة 1 (4 و6 باكيتات) تروح لجزء،
+     *     وتنضاف للأصلية كارتونة 1 جديدة (3 باكيتات)، والدمج يرجّع الأولى كارتونة 2 ببنديها هي.
+     */
+    public function test_a_shared_carton_whose_number_was_taken_comes_back_with_a_free_one(): void
+    {
+        $invoice = $this->purchaseInvoice();
+        $this->addLine($invoice, boxesCount: 100, boxQuantity: 12, boxesPerCarton: 10, cartonCbm: 0.2, unitCost: 1);
+        $this->addSharedCarton($invoice, number: 1, packets: [4, 6]);
+        $part = (new SplitPurchaseInvoice)->handle($invoice, Container::factory()->create(), [], [1]);
+        $this->addSharedCarton($invoice, number: 1, packets: [3]);
+
+        $original = $this->merge($part)->fresh();
+
+        $packetsByNumber = $original->sharedCartons()->orderBy('number')->get()
+            ->mapWithKeys(fn (SharedCarton $carton): array => [$carton->number => $original->items()->where('shared_carton_id', $carton->id)->orderBy('boxes_count')->pluck('boxes_count')->all()]);
+        $this->assertEquals([1 => [3], 2 => [4, 6]], $packetsByNumber->all());
     }
 
     /**
@@ -452,6 +464,30 @@ class MergeSplitPartTest extends TestCase
     private function merge(Invoice $part): Invoice
     {
         return (new MergeSplitPart)->handle($part);
+    }
+
+    /**
+     * EN: Adds a shared carton of 0.2 CBM that holds 10 packets, with a line of a new item for each of the given packets:
+     *     packets of 12 pieces at 1 a piece.
+     * AR: يضيف كارتونة مشتركة حجمها 0.2 CBM تشيل 10 باكيتات، وبيها بند لمادة جديدة لكل عدد باكيتات محدد:
+     *     باكيتات 12 قطعة والقطعة بـ 1.
+     *
+     * @param  list<int>  $packets
+     */
+    private function addSharedCarton(Invoice $invoice, int $number, array $packets): void
+    {
+        $carton = $invoice->sharedCartons()->create(['number' => $number, 'boxes_per_carton' => 10, 'carton_cbm' => 0.2]);
+
+        foreach ($packets as $count) {
+            InvoiceItem::factory()->create([
+                'invoice_id' => $invoice->id,
+                'specific_description_id' => Item::factory()->create()->specificDescription->id,
+                'boxes_count' => $count,
+                'pieces_per_packet' => 12,
+                'price' => $count * 12,
+                'shared_carton_id' => $carton->id,
+            ]);
+        }
     }
 
     /**

@@ -9,6 +9,7 @@ use App\Http\Controllers\Admin\Concerns\ListsRecords;
 use App\Invoices\ExchangeRateHistory;
 use App\Models\Container;
 use App\Models\Invoice;
+use App\Models\SharedCarton;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\Gate;
@@ -116,6 +117,12 @@ class PurchaseInvoiceResource extends JsonResource
             'images' => array_map(fn (string $path): array => ['path' => $path, 'url' => Storage::disk('public')->url($path)], $images),
             'notes' => $this->notes,
             'items' => PurchaseLineResource::collection($this->items)->resolve($request),
+            'shared_cartons' => $this->sharedCartons->sortBy('number')->values()->map(fn (SharedCarton $carton): array => [
+                ...$carton->only(['number', 'boxes_per_carton', 'carton_cbm']),
+                'packets' => $packets = (float) $carton->items->sum('boxes_count'),
+                'packets_left' => $carton->boxes_per_carton - $packets,
+                'lines_count' => $carton->items->count(),
+            ])->all(),
             'has_payoffs' => $this->payoffs()->exists(),
             'has_any_payoffs' => $this->payoffs()->withTrashed()->exists(),
         ];

@@ -21,7 +21,7 @@ return [
         'pieces_per_packet' => 'تعبئة الباكيت',
         'boxes_per_carton' => 'تعبئة الكارتونة',
         'cartons_count' => 'عدد الكراتين',
-        'shares_carton' => 'كارتونة مشتركة',
+        'shared_carton' => 'كارتونة مشتركة',
         'carton_cbm' => 'حجم الكارتونة (CBM)',
         'cbm' => 'CBM البند',
         'transport_cost_per_piece' => 'نقل القطعة',
