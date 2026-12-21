@@ -99,7 +99,8 @@ return [
     'groups_hint' => 'Split the line\'s packets into groups: each group is some packets at one power (or without one) with the same colors, and their packets must add up to the number of packets. The same power can repeat with other colors. Leave it empty for a line without a power and without colors, such as sunglasses.',
     'no_colors' => 'No colors',
     'colors_hint' => 'How many pieces of each color one packet holds; they must add up to the packet size (:pieces). Leave it empty for a packet without colors.',
-    'shares_carton_hint' => 'Packed with other items in the same cartons. The line takes only the part of the carton its packets fill, and the shared lines must fill whole cartons together.',
+    'shares_carton_hint' => 'Packed with other items in the same cartons. The line takes only the part of the carton its packets fill, and any empty space is divided on the lines in it, each by its part.',
+    'shared_cartons_divided' => 'The shared lines fill :filled cartons and count as :cartons. The empty space is divided on them, each by its part.',
     'cbm_price_hint' => 'Each line\'s transport = its CBM × this price; this is the price used, not the container\'s. It can be changed until the invoice enters a container; then it is locked for good.',
     'cbm_price_locked_hint' => 'Locked: the invoice has entered a container. Transport is calculated at this price, not the container\'s.',
     'final_cost_modal' => [
@@ -199,7 +200,7 @@ return [
         'final_dozen_cost_iqd' => 'The final cost of one dozen in dinars: the final cost of a piece × 12. This becomes the item\'s cost',
         'final_dozen_cost_usd' => 'The final cost of one dozen in dollars: the final cost of a piece × 12. This becomes the item\'s cost',
         'cartons' => 'Cartons on the line: packets ÷ packets per carton, a partly filled carton counted as a whole one',
-        'shared_cartons' => 'The part of the shared cartons this line fills: packets ÷ packets per carton. The shared lines fill whole cartons together',
+        'shared_cartons' => 'The part of the shared cartons this line carries: packets ÷ packets per carton, with its part of their empty space. A partly filled carton counts as a whole one, and its empty space is divided on the lines in it, each by its part',
         'line_cbm' => 'The line\'s volume: cartons × the volume of one carton',
         'transport_cost' => 'The line\'s transport cost in US dollars: its CBM × the invoice\'s price per CBM',
         'transport_cost_per_piece' => 'The transport cost of one piece in US dollars: the line\'s transport ÷ its pieces',

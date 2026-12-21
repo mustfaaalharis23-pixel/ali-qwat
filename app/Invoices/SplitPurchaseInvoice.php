@@ -39,7 +39,7 @@ class SplitPurchaseInvoice
 
         $this->ensureTheCartonsFitTheLines($lines, $cartonsByLine, $withSharedCartons);
 
-        return DB::transaction(function () use ($invoice, $container, $lines, $cartonsByLine, $withSharedCartons): Invoice {
+        return DB::transaction(fn (): Invoice => InvoiceItem::dividingSharedCartonsOnce(function () use ($invoice, $container, $lines, $cartonsByLine, $withSharedCartons): Invoice {
             $part = $this->createThePart($invoice, $container);
 
             /** @var array<int, array{packets: float, price: float}> $shipped */
@@ -102,7 +102,7 @@ class SplitPurchaseInvoice
             }
 
             return $part;
-        });
+        }));
     }
 
     /**

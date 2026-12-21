@@ -389,39 +389,34 @@ class PurchaseInvoiceApiTest extends TestCase
     }
 
     /**
-     * EN: The lines in a shared carton must fill whole cartons together: 10 and 10 packets of a carton that holds 25 fill only
-     *     0.8 of a carton, and a single shared line of 5 packets fills 0.2, so both are refused on the shared lines and nothing is saved.
-     * AR: بنود الكارتونة المشتركة لازم سوا يملن كراتين كاملة: 10 و10 باكيتات من كارتونة تشيل 25 يملن 0.8 كارتونة بس،
-     *     وبند مشترك واحد 5 باكيتات يملي 0.2، فالثنين ينرفضن على البنود المشتركة وما ينحفظ شي.
+     * EN: Shared lines that do not fill a whole carton are saved, and the empty space is divided on them: 10 and 10 packets of a carton
+     *     that holds 25 fill 0.8 of it, so each is saved as half a carton, and the invoice is 1 carton of 0.1 CBM.
+     * AR: البنود المشتركة اللي ما تملي كارتونة كاملة تنحفظ، والفراغ يتوزع عليهن: 10 و10 باكيتات من كارتونة تشيل 25 يملن 0.8 منها،
+     *     فكل بند ينحفظ نص كارتونة، والفاتورة كارتونة وحدة حجمها 0.1 CBM.
      */
-    public function test_shared_carton_lines_that_do_not_fill_whole_cartons_are_refused(): void
+    public function test_shared_carton_lines_that_leave_empty_space_are_saved_with_it_divided(): void
     {
         $this->bankAnswers(7);
         $this->actingAs($this->userWith('invoice.view', 'invoice.create'));
         $this->getJson('/admin-api/purchase-invoices/create');
 
-        $this->postJson('/admin-api/purchase-invoices', $this->payload(invoice: ['items' => [
+        $id = $this->postJson('/admin-api/purchase-invoices', $this->payload(invoice: ['items' => [
             $this->lineOfACartonOf25(packets: 10, sharesCarton: true),
             $this->lineOfACartonOf25(packets: 10, sharesCarton: true),
-            $this->lineOfACartonOf25(packets: 5, sharesCarton: false),
-        ]]))
-            ->assertJsonValidationErrors(['items.0.shares_carton', 'items.1.shares_carton'])
-            ->assertJsonMissingValidationErrors('items.2.shares_carton');
+        ]]))->assertCreated()->json('data.id');
 
-        $this->postJson('/admin-api/purchase-invoices', $this->payload(invoice: ['items' => [
-            $this->lineOfACartonOf25(packets: 5, sharesCarton: true),
-        ]]))->assertJsonValidationErrors('items.0.shares_carton');
-
-        $this->assertSame(0, Invoice::query()->count());
+        $lines = InvoiceItem::query()->where('invoice_id', $id)->get();
+        $this->assertEqualsWithDelta([0.5, 0.5], $lines->pluck('cartons_count')->all(), 0.000001);
+        $this->assertEqualsWithDelta(0.1, Invoice::query()->findOrFail($id)->cbm, 0.000001);
     }
 
     /**
-     * EN: Editing keeps the rule: given two shared lines of 10 and 15 packets that fill one carton of 25, taking one of them out
-     *     of the shared carton leaves the other filling 0.4 of a carton, so the edit is refused and both lines stay shared.
-     * AR: التعديل يبقى على نفس القاعدة: بندين مشتركين 10 و15 باكيت يملن كارتونة وحدة تشيل 25، إذا انشال واحد منهم من الكارتونة
-     *     المشتركة يبقى الثاني يملي 0.4 كارتونة، فالتعديل ينرفض والبندين يبقن مشتركين.
+     * EN: Editing divides the shared carton again: given two shared lines of 10 and 15 packets that fill one carton of 25, taking the second
+     *     out of the shared carton is saved, and each line then carries a whole carton, 2 cartons of 0.1 CBM in all.
+     * AR: التعديل يوزع الكارتونة المشتركة من جديد: بندين مشتركين 10 و15 باكيت يملن كارتونة وحدة تشيل 25، إذا انشال الثاني من الكارتونة
+     *     المشتركة ينحفظ التعديل، وكل بند يتحمل كارتونة كاملة، يعني كارتونتين حجم الوحدة 0.1 CBM.
      */
-    public function test_editing_cannot_leave_a_shared_carton_partly_filled(): void
+    public function test_editing_divides_the_shared_carton_again(): void
     {
         $invoice = Invoice::factory()->purchase()->create(['exchange_rate' => 7, 'dinar_rate' => 170, 'invoice_category_id' => InvoiceCategory::factory()]);
         foreach ([10, 15] as $packets) {
@@ -435,9 +430,12 @@ class PurchaseInvoiceApiTest extends TestCase
         $this->putJson("/admin-api/purchase-invoices/{$invoice->id}", [
             ...collect($form)->only(['supplier_id', 'invoice_category_id', 'date', 'exchange_rate', 'dinar_rate', 'cbm_price', 'notes'])->all(),
             'items' => [$first, [...$second, 'shares_carton' => false]],
-        ])->assertJsonValidationErrors('items.0.shares_carton');
+        ])->assertOk();
 
-        $this->assertSame([true, true], $invoice->items()->orderBy('id')->get()->pluck('shares_carton')->all());
+        $lines = $invoice->items()->orderBy('id')->get();
+        $this->assertSame([true, false], $lines->pluck('shares_carton')->all());
+        $this->assertEqualsWithDelta([1, 1], $lines->pluck('cartons_count')->all(), 0.000001);
+        $this->assertEqualsWithDelta(0.2, $invoice->fresh()->cbm, 0.000001);
     }
 
     /**
@@ -495,14 +493,14 @@ class PurchaseInvoiceApiTest extends TestCase
     }
 
     /**
-     * EN: Shared rows that do not fill whole cartons are an error of the file, because such an invoice cannot be saved:
-     *     10 and 10 packets of a carton that holds 25 fill only 0.8 of a carton. A mark that is not understood is an error on its row.
-     * AR: السطور المشتركة اللي ما تملي كراتين كاملة خطأ بالملف، لأن هيج فاتورة ما تنحفظ:
-     *     10 و10 باكيتات من كارتونة تشيل 25 يملن 0.8 كارتونة بس. والتأشير اللي ما ينفهم خطأ على سطره.
+     * EN: Shared rows that leave empty space in the carton are read with it divided on them, and the file has no error:
+     *     10 and 10 packets of a carton that holds 25 are read as half a carton each, 1 carton in all.
+     * AR: السطور المشتركة اللي تخلي فراغ بالكارتونة تنقرا والفراغ موزع عليهن، والملف ما بيه خطأ:
+     *     10 و10 باكيتات من كارتونة تشيل 25 ينقرن نص كارتونة لكل سطر، يعني كارتونة وحدة بالمجموع.
      */
-    public function test_the_factory_template_reports_a_shared_carton_that_is_not_filled(): void
+    public function test_the_factory_template_divides_the_empty_space_of_a_shared_carton(): void
     {
-        foreach (['001', '002', '003'] as $code) {
+        foreach (['001', '002'] as $code) {
             Item::factory()->create(['name' => $code, 'pieces_per_packet' => 24]);
         }
         $this->actingAs($this->userWith('invoice.create'));
@@ -510,15 +508,29 @@ class PurchaseInvoiceApiTest extends TestCase
         $response = $this->postJson('/admin-api/purchase-invoices/excel', ['file' => $this->filledFactoryTemplate([
             ['001', 10, 24, 25, 1.5, 0.1, null, null, null, null, null, 'yes'],
             ['002', 10, 24, 25, 1.5, 0.1, null, null, null, null, null, 'yes'],
-            ['003', 50, 24, 25, 1.5, 0.1, null, null, null, null, null, 'maybe'],
         ], self::FACTORY_HEADINGS_WITH_SHARED_CARTON)]);
 
-        $response->assertOk()
-            ->assertJsonPath('issues.0.type', 'shared_cartons_incomplete')
-            ->assertJsonPath('issues.0.level', 'error');
-        $unknownMark = collect($response->json('lines.2.issues'))->firstWhere('type', 'shared_carton_not_understood');
+        $response->assertOk()->assertJsonCount(0, 'issues');
+        $this->assertEqualsWithDelta([0.5, 0.5], array_column($response->json('lines'), 'cartons'), 0.000001);
+        $this->assertEqualsWithDelta(1, $response->json('summary.read.cartons'), 0.000001);
+    }
+
+    /**
+     * EN: A mark in the "Shared carton" column that is not understood, such as "maybe", is an error on its row.
+     * AR: التأشير اللي ما ينفهم بعمود "كارتونة مشتركة"، مثل "maybe"، خطأ على سطره.
+     */
+    public function test_the_factory_template_reports_a_shared_carton_mark_that_is_not_understood(): void
+    {
+        Item::factory()->create(['name' => '001', 'pieces_per_packet' => 24]);
+        $this->actingAs($this->userWith('invoice.create'));
+
+        $response = $this->postJson('/admin-api/purchase-invoices/excel', ['file' => $this->filledFactoryTemplate([
+            ['001', 50, 24, 25, 1.5, 0.1, null, null, null, null, null, 'maybe'],
+        ], self::FACTORY_HEADINGS_WITH_SHARED_CARTON)]);
+
+        $unknownMark = collect($response->assertOk()->json('lines.0.issues'))->firstWhere('type', 'shared_carton_not_understood');
         $this->assertSame('error', $unknownMark['level'] ?? null);
-        $this->assertSame(6, $unknownMark['row'] ?? null);
+        $this->assertSame(4, $unknownMark['row'] ?? null);
     }
 
     /**

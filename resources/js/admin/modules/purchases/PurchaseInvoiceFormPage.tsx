@@ -221,19 +221,21 @@ function syncQuantity(line: LineState): LineState {
 }
 
 const lineTotal = (line: LineState) => Math.round(toNumber(line.boxes_count) * toNumber(line.pieces_per_packet) * toNumber(line.unit_cost) * 100) / 100;
-/** The line's cartons: a partly filled carton counts as a whole one, except in a shared carton, where the line takes only the part it fills. */
-const cartonsOf = (line: LineState) => {
-    if (line.boxes_count === '' || toNumber(line.boxes_per_carton) <= 0) return null;
-    const cartons = toNumber(line.boxes_count) / toNumber(line.boxes_per_carton);
-    return line.shares_carton ? cartons : Math.ceil(cartons);
-};
-/** The cartons the shared lines fill together, which must be whole, or null when no line shares a carton. */
+/** The cartons the line's packets fill, such as 0.4 of a carton, or null when they are not typed yet. */
+const filledCartonsOf = (line: LineState) => (line.boxes_count === '' || toNumber(line.boxes_per_carton) <= 0 ? null : toNumber(line.boxes_count) / toNumber(line.boxes_per_carton));
+/** The cartons the shared lines fill together, and the whole cartons they count as (a hair over a whole one is only a rounding error). */
 const sharedCartonsOf = (lines: LineState[]) => {
-    const shared = lines.filter((line) => line.shares_carton);
-    return shared.length === 0 ? null : shared.reduce((sum, line) => sum + (cartonsOf(line) ?? 0), 0);
+    const filled = lines.filter((line) => line.shares_carton).reduce((sum, line) => sum + (filledCartonsOf(line) ?? 0), 0);
+    return { filled, counted: filled > 0 ? Math.max(1, Math.ceil(filled - 0.0001)) : 0 };
 };
-const isWhole = (cartons: number) => Math.round(cartons) >= 1 && Math.abs(cartons - Math.round(cartons)) <= 0.0001;
-const lineCbm = (line: LineState) => (cartonsOf(line) ?? 0) * toNumber(line.carton_cbm);
+/** The line's cartons: a partly filled carton counts as a whole one, and the empty space of the shared cartons is divided on their lines by the part each fills. */
+const cartonsOf = (line: LineState, lines: LineState[]) => {
+    const filled = filledCartonsOf(line);
+    if (filled === null || !line.shares_carton) return filled === null ? null : Math.ceil(filled);
+    const shared = sharedCartonsOf(lines);
+    return shared.filled > 0 ? (filled * shared.counted) / shared.filled : filled;
+};
+const lineCbm = (line: LineState, lines: LineState[]) => (cartonsOf(line, lines) ?? 0) * toNumber(line.carton_cbm);
 const dinarsPerDollar = (rate: unknown) => (toNumber(rate) > 0 ? (toNumber(rate) * 1000) / 100 : null);
 
 function useFact() {
@@ -750,8 +752,8 @@ function LineCard({
     };
 
     // The facts under the fields, following the typing, as the panel's form shows them.
-    const cartons = cartonsOf(line);
-    const cbm = lineCbm(line);
+    const cartons = cartonsOf(line, values.items);
+    const cbm = lineCbm(line, values.items);
     const quantity = toNumber(line.boxes_count) * toNumber(line.pieces_per_packet);
     const cbmPrice = values.cbm_price;
     const transport = cbm * toNumber(cbmPrice);
@@ -1289,7 +1291,7 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
         toast.success(t('admin/purchases.excel.filled', { count: lines.length }));
     };
     const total = values.items.reduce((sum, line) => sum + lineTotal(line), 0);
-    const totalCbm = values.items.reduce((sum, line) => sum + lineCbm(line), 0);
+    const totalCbm = values.items.reduce((sum, line) => sum + lineCbm(line, values.items), 0);
     const sharedCartons = sharedCartonsOf(values.items);
     const rate = toNumber(values.exchange_rate);
     const perDollar = dinarsPerDollar(values.dinar_rate);
@@ -1554,10 +1556,10 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
                         ))}
                 </div>
 
-                {sharedCartons !== null && !isWhole(sharedCartons) && (
-                    <p className="flex items-center gap-2 rounded-lg border border-danger/40 bg-danger/5 px-3.5 py-2.5 text-sm text-danger">
-                        <CircleAlert className="size-4 shrink-0" />
-                        {t('invoices.validation.shared_cartons_must_be_whole', { cartons: number(sharedCartons) })}
+                {sharedCartons.counted - sharedCartons.filled > 0.0001 && (
+                    <p className="flex items-center gap-2 rounded-lg border border-line bg-subtle/60 px-3.5 py-2.5 text-sm text-muted">
+                        <Archive className="size-4 shrink-0" />
+                        {t('filament/resources/purchase_invoice.shared_cartons_divided', { filled: number(sharedCartons.filled), cartons: number(sharedCartons.counted) })}
                     </p>
                 )}
 

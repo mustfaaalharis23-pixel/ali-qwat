@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\OrderPaymentType;
 use App\Metrics\Period;
 use App\Observers\StockObserver;
+use Closure;
 use Database\Factories\InvoiceItemFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
@@ -38,9 +39,23 @@ class InvoiceItem extends BaseModel
     use HasFactory, SoftDeletes;
 
     /**
+     * The invoices whose shared cartons wait to be divided until all the changes to their lines are done, or null when
+     * every change divides them at once.
+     *
+     * @var array<int, int>|null
+     */
+    protected static ?array $invoicesWaitingToDivide = null;
+
+    /**
+     * Whether this save comes from dividing the shared cartons, so it does not divide them again.
+     */
+    protected bool $isBeingDivided = false;
+
+    /**
      * Every line follows its invoice's rules before it is saved, wherever it is saved from.
      * A purchase line cannot be deleted when that would leave the invoice's amount below its paid amount.
-     * Saving or deleting a line recalculates its invoice's amounts, and writes or deletes its batches with it.
+     * Saving or deleting a line recalculates its invoice's amounts, and writes or deletes its batches with it,
+     * and divides the invoice's shared cartons again on the lines in them.
      * Removing a line for good removes its batches, its groups, and its colors with it, without writing its batches again.
      */
     protected static function booted(): void
@@ -60,6 +75,7 @@ class InvoiceItem extends BaseModel
         static::saved(function (InvoiceItem $line): void {
             Invoice::withTrashed()->find($line->invoice_id)?->recalculateAmounts();
             $line->syncBatches();
+            $line->divideTheSharedCartonsAgain();
         });
 
         static::forceDeleting(function (InvoiceItem $line): void {
@@ -75,7 +91,106 @@ class InvoiceItem extends BaseModel
             if (! $line->isForceDeleting()) {
                 $line->batches()->get()->each(fn (Batch $batch): ?bool => $batch->deleteQuietly());
             }
+
+            $line->divideTheSharedCartonsAgain();
         });
+    }
+
+    /**
+     * What each part of the shared cartons is multiplied by, so that together they are whole cartons: the lines of an invoice
+     * that fill 0.73 of a carton carry the whole carton, and 2.3 cartons carry 3, with the empty space divided on the lines
+     * by the part each fills. A hair over a whole carton is only a rounding error of the parts, not one more carton.
+     */
+    public static function sharedCartonsScale(float $filledCartons): float
+    {
+        return $filledCartons > 0 ? max(1, ceil($filledCartons - 0.0001)) / $filledCartons : 1;
+    }
+
+    /**
+     * Runs changes to several lines and divides their invoices' shared cartons once at the end, instead of after every line.
+     *
+     * @template TResult
+     *
+     * @param  Closure(): TResult  $changes
+     * @return TResult
+     */
+    public static function dividingSharedCartonsOnce(Closure $changes): mixed
+    {
+        if (self::$invoicesWaitingToDivide !== null) {
+            return $changes();
+        }
+
+        self::$invoicesWaitingToDivide = [];
+
+        try {
+            $result = $changes();
+            $invoiceIds = self::$invoicesWaitingToDivide;
+        } finally {
+            self::$invoicesWaitingToDivide = null;
+        }
+
+        foreach ($invoiceIds as $invoiceId) {
+            self::divideSharedCartonsOf($invoiceId);
+        }
+
+        return $result;
+    }
+
+    /**
+     * After a change to this line, the other lines in the shared cartons may carry more or less of them.
+     */
+    protected function divideTheSharedCartonsAgain(): void
+    {
+        if ($this->isBeingDivided) {
+            return;
+        }
+
+        if (self::$invoicesWaitingToDivide !== null) {
+            self::$invoicesWaitingToDivide[$this->invoice_id] = $this->invoice_id;
+
+            return;
+        }
+
+        self::divideSharedCartonsOf($this->invoice_id);
+    }
+
+    /**
+     * Saves the invoice's shared lines whose part of the cartons changed, with their transport, final cost, and batches.
+     */
+    protected static function divideSharedCartonsOf(int $invoiceId): void
+    {
+        self::query()
+            ->where('invoice_id', $invoiceId)
+            ->where('shares_carton', true)
+            ->orderBy('id')
+            ->get()
+            ->each(function (InvoiceItem $line): void {
+                $line->applyInvoiceRules();
+
+                if ($line->isDirty()) {
+                    $line->isBeingDivided = true;
+                    $line->save();
+                }
+            });
+    }
+
+    /**
+     * This line's part of the shared cartons: its packets ÷ the packets its carton holds, with its part of their empty space.
+     */
+    protected function partOfTheSharedCartons(): float
+    {
+        $part = $this->boxes_count / $this->boxes_per_carton;
+
+        $othersFill = self::query()
+            ->where('invoice_id', $this->invoice_id)
+            ->where('shares_carton', true)
+            ->where('boxes_per_carton', '>', 0)
+            ->when($this->exists, fn (Builder $query) => $query->whereKeyNot($this->getKey()))
+            ->orderBy('id')
+            ->get(['boxes_count', 'boxes_per_carton'])
+            ->sum(fn (InvoiceItem $line): float => $line->boxes_count / $line->boxes_per_carton);
+
+        return $part * self::sharedCartonsScale($othersFill + $part);
     }
 
     /**
@@ -183,7 +298,8 @@ class InvoiceItem extends BaseModel
      * its packets and the pieces in one packet are whole numbers, its quantity in pieces is packets (boxes) × pieces per packet,
      * its cartons are its packets ÷ the packets one carton holds, with a partly filled carton counted as a whole one,
      * and its CBM is cartons × the CBM of one carton. A line in a shared carton, which holds other items too, takes only
-     * the part of the carton its packets fill: 5 packets of a carton that holds 25 are 0.2 of a carton.
+     * the part of the carton its packets fill, 0.2 of a carton for 5 packets of a carton that holds 25, and its part
+     * of the empty space when the shared lines do not fill whole cartons.
      *
      * @throws ValidationException
      */
@@ -247,7 +363,7 @@ class InvoiceItem extends BaseModel
         $this->shares_carton = (bool) $this->shares_carton;
         $this->cartons_count = match (true) {
             $this->boxes_count === null || ! ($this->boxes_per_carton > 0) => null,
-            $this->shares_carton => $this->boxes_count / $this->boxes_per_carton,
+            $this->shares_carton => $this->partOfTheSharedCartons(),
             default => ceil($this->boxes_count / $this->boxes_per_carton),
         };
 

@@ -28,7 +28,7 @@ class MergeSplitPart
     {
         $original = $this->ensureThePartCanBeMerged($part);
 
-        return DB::transaction(function () use ($part, $original): Invoice {
+        DB::transaction(fn () => InvoiceItem::dividingSharedCartonsOnce(function () use ($part, $original): void {
             $originalLines = $original->items()->with(['groups', 'colors'])->get();
 
             foreach ($part->items()->with(['groups', 'colors'])->get() as $partLine) {
@@ -42,9 +42,9 @@ class MergeSplitPart
             $part->payoffs()->onlyTrashed()->get()->each(fn (Payoff $payoff) => $payoff->forceDelete());
             $part->items()->withTrashed()->get()->each(fn (InvoiceItem $line) => $line->forceDelete());
             $part->forceDelete();
+        }));
 
-            return $original->fresh();
-        });
+        return $original->fresh();
     }
 
     /**

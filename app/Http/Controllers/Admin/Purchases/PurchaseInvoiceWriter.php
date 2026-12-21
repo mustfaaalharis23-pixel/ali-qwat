@@ -45,7 +45,7 @@ class PurchaseInvoiceWriter
                 ...$request->exchangeRateForCreation(),
             ]);
 
-            $this->saveLines($request, $invoice, $data['items']);
+            InvoiceItem::dividingSharedCartonsOnce(fn () => $this->saveLines($request, $invoice, $data['items']));
             $invoice->refresh()->recalculateAmounts();
 
             (new ConfirmPurchaseInvoice)->handleOnCreation($invoice);
@@ -89,7 +89,7 @@ class PurchaseInvoiceWriter
 
             $invoice->save();
 
-            $this->saveLines($request, $invoice, $data['items']);
+            InvoiceItem::dividingSharedCartonsOnce(fn () => $this->saveLines($request, $invoice, $data['items']));
             $invoice->refresh()->recalculateAmounts();
 
             return $invoice->refresh();

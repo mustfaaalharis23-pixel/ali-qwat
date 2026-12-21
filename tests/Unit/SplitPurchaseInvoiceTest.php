@@ -393,6 +393,26 @@ class SplitPurchaseInvoiceTest extends TestCase
     }
 
     /**
+     * EN: A shared carton with empty space goes as the whole carton it is: two lines of 3 and 4 packets in a carton of 10 (0.7 of it)
+     *     are 1 carton of 0.2 CBM in the new part, and the original keeps only its regular line (2 CBM).
+     * AR: الكارتونة المشتركة اللي بيها فراغ تروح كارتونة كاملة مثل ما هي: بندين 3 و4 باكيتات بكارتونة تشيل 10 (0.7 منها)
+     *     يصيرن كارتونة وحدة حجمها 0.2 CBM بالجزء الجديد، والأصلية يبقى بيها بندها العادي بس (2 CBM).
+     */
+    public function test_a_shared_carton_with_empty_space_goes_as_a_whole_carton(): void
+    {
+        $invoice = $this->purchaseInvoice();
+        $this->addLine($invoice, boxesCount: 100, boxQuantity: 12, boxesPerCarton: 10, cartonCbm: 0.2, unitCost: 1);
+        $this->addSharedLine($invoice, boxesCount: 3);
+        $this->addSharedLine($invoice, boxesCount: 4);
+
+        $part = $this->splitWithTheSharedCartons($invoice, []);
+
+        $this->assertEqualsWithDelta(1, $part->items()->sum('cartons_count'), 0.000001);
+        $this->assertEqualsWithDelta(0.2, $part->cbm, 0.000001);
+        $this->assertEqualsWithDelta(2, $invoice->fresh()->cbm, 0.000001);
+    }
+
+    /**
      * EN: The shared carton goes along with the chosen cartons of the regular lines: 4 of the regular line's 10 cartons (40 packets)
      *     and the shared carton make a part of three lines, and the original keeps the regular line's other 60 packets.
      * AR: الكارتونة المشتركة تروح ويا الكراتين المختارة من البنود العادية: 4 كراتين من 10 مال البند العادي (40 باكيت)

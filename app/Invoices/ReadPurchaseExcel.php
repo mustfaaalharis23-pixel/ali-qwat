@@ -4,6 +4,7 @@ namespace App\Invoices;
 
 use App\Admin\ExcelTemplate;
 use App\Models\Color;
+use App\Models\InvoiceItem;
 use App\Models\Item;
 use App\Models\LensPower;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -238,10 +239,11 @@ class ReadPurchaseExcel
         foreach ($items as $number => $item) {
             $lines[] = $this->templateLine($item['code'], $item['cells'], $known, $number);
         }
+        $lines = $this->withTheSharedCartonsDivided($lines);
 
         return [
             'lines' => $lines,
-            'issues' => $this->sharedCartonIssues($lines),
+            'issues' => [],
             'summary' => [
                 'written' => ['packets' => null, 'cartons' => null, 'amount' => null],
                 'read' => $this->summary($lines, requireEveryLine: true),
@@ -250,28 +252,25 @@ class ReadPurchaseExcel
     }
 
     /**
-     * The rows in a shared carton must fill whole cartons together, because an invoice whose shared cartons are partly
-     * filled cannot be saved: 10 and 10 packets of a carton that holds 25 fill only 0.8 of one. Rows whose cartons are
-     * not known are left to their own errors.
+     * The rows in a shared carton with its empty space divided on them, as the saved lines of the invoice carry it.
+     * When the cartons of one of them are not known, each keeps only the part it fills.
      *
      * @param  list<array<string, mixed>>  $lines
-     * @return list<Issue>
+     * @return list<array<string, mixed>>
      */
-    private function sharedCartonIssues(array $lines): array
+    private function withTheSharedCartonsDivided(array $lines): array
     {
         $shared = collect($lines)->where('shares_carton', true);
 
         if ($shared->isEmpty() || $shared->contains(fn (array $line): bool => $line['cartons'] === null)) {
-            return [];
+            return $lines;
         }
 
-        $cartons = (float) $shared->sum('cartons');
+        $scale = InvoiceItem::sharedCartonsScale((float) $shared->sum('cartons'));
 
-        if (round($cartons) >= 1 && abs($cartons - round($cartons)) <= 0.0001) {
-            return [];
-        }
-
-        return [$this->issue('shared_cartons_incomplete', self::ERROR, ['cartons' => round($cartons, 2)])];
+        return array_map(fn (array $line): array => $line['shares_carton']
+            ? [...$line, 'cartons' => $this->tidy(round($line['cartons'] * $scale, 6))]
+            : $line, $lines);
     }
 
     /**
