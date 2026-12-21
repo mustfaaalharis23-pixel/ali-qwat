@@ -272,7 +272,9 @@ class ContainerController extends Controller
             'id' => $line->id,
             'name' => (string) $line->specificDescription?->name,
             'image_url' => filled($line->item?->image) ? Storage::disk('public')->url($line->item->image) : null,
-            'cartons_count' => (int) $line->cartons_count,
+            // A line of a shared carton fills only a part of it, such as 0.4 of a carton, and goes whole or not at all.
+            'cartons_count' => $line->shares_carton ? (float) $line->cartons_count : (int) $line->cartons_count,
+            'shares_carton' => $line->shares_carton,
             'boxes_count' => (float) $line->boxes_count,
             'boxes_per_carton' => (float) $line->boxes_per_carton,
             'pieces_per_packet' => (float) $line->pieces_per_packet,
@@ -280,13 +282,15 @@ class ContainerController extends Controller
             'groups' => $line->groups->map(fn (InvoiceItemGroup $group): string => $group->description())->values(),
             'colors' => $line->colorsDescription(),
             // What each count of cartons carries, worked out by the split itself, so the window previews exactly what it will do.
-            'packets_by_cartons' => array_map(fn (int $cartons): float => $split->packetsIn($line, $cartons), range(0, (int) $line->cartons_count)),
+            'packets_by_cartons' => $line->shares_carton
+                ? [0.0, (float) $line->boxes_count]
+                : array_map(fn (int $cartons): float => $split->packetsIn($line, $cartons), range(0, (int) $line->cartons_count)),
         ])->values()]);
     }
 
     /**
-     * Ships part of an invoice in this container: the cartons written for each line become a new invoice in it,
-     * and the original keeps the rest. The rules are SplitPurchaseInvoice's.
+     * Ships part of an invoice in this container: the cartons written for each line, and the invoice's shared cartons when
+     * they are sent too, become a new invoice in it, and the original keeps the rest. The rules are SplitPurchaseInvoice's.
      */
     public function split(Request $request, int $container): JsonResponse
     {
@@ -297,12 +301,14 @@ class ContainerController extends Controller
             'invoice_id' => ['required', 'integer'],
             'cartons' => ['nullable', 'array'],
             'cartons.*' => ['nullable', 'integer', 'min:0'],
+            'shared_cartons' => ['nullable', 'boolean'],
         ], attributes: ['invoice_id' => __('filament/resources/container.actions.add_part_of_invoice.invoice')]);
 
         $part = (new SplitPurchaseInvoice)->handle(
             Invoice::query()->purchases()->findOrFail($data['invoice_id']),
             $record,
             array_map('intval', array_filter($data['cartons'] ?? [], fn (mixed $cartons): bool => $cartons !== null)),
+            (bool) ($data['shared_cartons'] ?? false),
         );
 
         return response()->json([

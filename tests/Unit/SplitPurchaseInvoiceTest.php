@@ -366,6 +366,134 @@ class SplitPurchaseInvoiceTest extends TestCase
     }
 
     /**
+     * EN: Given a regular line of 100 packets in 10 cartons of 0.2 CBM, and two lines of 4 and 6 packets that share one carton of 10.
+     *     The shared carton goes to the container: both its lines go whole into the new part and stay shared there
+     *     (1 carton, 0.2 CBM), and the original keeps only the regular line with its 10 cartons (2 CBM).
+     * AR: بند عادي 100 باكيت بـ 10 كراتين حجم الوحدة 0.2 CBM، وبندين 4 و6 باكيتات يتشاركن كارتونة وحدة تشيل 10.
+     *     الكارتونة المشتركة تروح للحاوية: بنديها يروحن كاملات للجزء الجديد ويبقن مشتركات هناك (كارتونة وحدة، 0.2 CBM)،
+     *     والأصلية يبقى بيها البند العادي بس بكراتينه العشرة (2 CBM).
+     */
+    public function test_the_lines_of_a_shared_carton_go_together_and_stay_shared(): void
+    {
+        $invoice = $this->purchaseInvoice();
+        $regular = $this->addLine($invoice, boxesCount: 100, boxQuantity: 12, boxesPerCarton: 10, cartonCbm: 0.2, unitCost: 1);
+        $this->addSharedLine($invoice, boxesCount: 4);
+        $this->addSharedLine($invoice, boxesCount: 6);
+
+        $part = $this->splitWithTheSharedCartons($invoice, []);
+
+        $partLines = $part->items()->orderBy('id')->get();
+        $this->assertEquals([4, 6], $partLines->pluck('boxes_count')->all());
+        $this->assertSame([true, true], $partLines->pluck('shares_carton')->all());
+        $this->assertEqualsWithDelta(1, $partLines->sum('cartons_count'), 0.000001);
+        $this->assertEqualsWithDelta(0.2, $part->cbm, 0.000001);
+
+        $this->assertSame([$regular->id], $invoice->items()->pluck('id')->all());
+        $this->assertEqualsWithDelta(2, $invoice->fresh()->cbm, 0.000001);
+    }
+
+    /**
+     * EN: The shared carton goes along with the chosen cartons of the regular lines: 4 of the regular line's 10 cartons (40 packets)
+     *     and the shared carton make a part of three lines, and the original keeps the regular line's other 60 packets.
+     * AR: الكارتونة المشتركة تروح ويا الكراتين المختارة من البنود العادية: 4 كراتين من 10 مال البند العادي (40 باكيت)
+     *     ويا الكارتونة المشتركة يسوون جزء من ثلاث بنود، والأصلية يبقى بيها باقي البند العادي 60 باكيت.
+     */
+    public function test_the_shared_carton_goes_along_with_the_chosen_cartons(): void
+    {
+        $invoice = $this->purchaseInvoice();
+        $regular = $this->addLine($invoice, boxesCount: 100, boxQuantity: 12, boxesPerCarton: 10, cartonCbm: 0.2, unitCost: 1);
+        $this->addSharedLine($invoice, boxesCount: 4);
+        $this->addSharedLine($invoice, boxesCount: 6);
+
+        $part = $this->splitWithTheSharedCartons($invoice, [$regular->id => 4]);
+
+        $this->assertEqualsCanonicalizing([40, 4, 6], $part->items()->pluck('boxes_count')->all());
+        $this->assertEquals(60, $regular->fresh()->boxes_count);
+        $this->assertSame(1, $invoice->items()->count());
+    }
+
+    /**
+     * EN: A line of a shared carton cannot be shipped by its own cartons, because which items are in which carton is not known:
+     *     choosing a carton of one shared line is refused, and nothing changes.
+     * AR: بند الكارتونة المشتركة ما ينشحن بكراتينه وحده، لأن ما معروف ياهي المواد بياهي كارتونة:
+     *     اختيار كارتونة من بند مشترك ينرفض، وما يتغير شي.
+     */
+    public function test_a_line_of_a_shared_carton_cannot_be_shipped_by_its_own_cartons(): void
+    {
+        $invoice = $this->purchaseInvoice();
+        $this->addLine($invoice, boxesCount: 100, boxQuantity: 12, boxesPerCarton: 10, cartonCbm: 0.2, unitCost: 1);
+        $shared = $this->addSharedLine($invoice, boxesCount: 4);
+        $this->addSharedLine($invoice, boxesCount: 6);
+
+        $this->assertRefusedWithEveryLineUnchanged($invoice, fn () => $this->split($invoice, [$shared->id => 1]));
+    }
+
+    /**
+     * EN: An invoice of nothing but a shared carton is not split by sending that carton: that is the whole invoice, which is added as it is.
+     * AR: الفاتورة اللي ما بيها غير كارتونة مشتركة ما تنقسم بإرسال هاي الكارتونة: هاي الفاتورة كاملة، وتنضاف مثل ما هي.
+     */
+    public function test_sending_the_shared_carton_of_an_invoice_that_has_nothing_else_is_refused(): void
+    {
+        $invoice = $this->purchaseInvoice();
+        $this->addSharedLine($invoice, boxesCount: 4);
+        $this->addSharedLine($invoice, boxesCount: 6);
+
+        $this->assertRefusedWithEveryLineUnchanged($invoice, fn () => $this->splitWithTheSharedCartons($invoice, []));
+    }
+
+    /**
+     * EN: Runs the split, expects it to be refused, and checks that nothing changed: one invoice, with every line as it was.
+     * AR: يشغّل التقسيم، ويتوقع ينرفض، ويتأكد ما تغيّر شي: فاتورة وحدة، وكل بنودها مثل ما جانت.
+     */
+    private function assertRefusedWithEveryLineUnchanged(Invoice $invoice, callable $split): void
+    {
+        $linesOf = fn (): array => $invoice->items()->withTrashed()->orderBy('id')->get()
+            ->map(fn (InvoiceItem $line): array => $line->only(['id', 'boxes_count', 'price', 'cbm', 'deleted_at']))->all();
+        $linesBefore = $linesOf();
+
+        try {
+            $split();
+            $this->fail('The split must be refused.');
+        } catch (ValidationException) {
+            //
+        }
+
+        $this->assertSame(1, Invoice::withTrashed()->count());
+        $this->assertEquals($linesBefore, $linesOf());
+    }
+
+    /**
+     * EN: Splits the given cartons of each regular line, and the invoice's shared cartons with them, off the invoice into a container.
+     * AR: يفصل الكراتين المحددة لكل بند عادي، ووياها الكراتين المشتركة مال الفاتورة، من الفاتورة لحاوية.
+     *
+     * @param  array<int, int>  $cartonsByLine
+     */
+    private function splitWithTheSharedCartons(Invoice $invoice, array $cartonsByLine): Invoice
+    {
+        return (new SplitPurchaseInvoice)
+            ->handle($invoice, Container::factory()->create(), $cartonsByLine, withSharedCartons: true)
+            ->fresh();
+    }
+
+    /**
+     * EN: Adds a line of a new item in a shared carton: packets of 12 pieces at 1 a piece, in a carton of 0.2 CBM that holds 10 packets.
+     * AR: يضيف بند لمادة جديدة بكارتونة مشتركة: باكيتات 12 قطعة والقطعة بـ 1، بكارتونة حجمها 0.2 CBM تشيل 10 باكيتات.
+     */
+    private function addSharedLine(Invoice $invoice, float $boxesCount): InvoiceItem
+    {
+        return InvoiceItem::factory()->create([
+            'invoice_id' => $invoice->id,
+            'specific_description_id' => Item::factory()->create()->specificDescription->id,
+            'boxes_count' => $boxesCount,
+            'pieces_per_packet' => 12,
+            'boxes_per_carton' => 10,
+            'carton_cbm' => 0.2,
+            'price' => $boxesCount * 12,
+            'shares_carton' => true,
+        ]);
+    }
+
+    /**
      * EN: Runs the split, expects it to be refused, and checks that nothing changed: one invoice, with its line as it was.
      * AR: يشغّل التقسيم، ويتوقع ينرفض، ويتأكد ما تغيّر شي: فاتورة وحدة، وبندها مثل ما جان.
      */

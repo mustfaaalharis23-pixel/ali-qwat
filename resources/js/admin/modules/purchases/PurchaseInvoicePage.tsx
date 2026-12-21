@@ -24,6 +24,7 @@ export interface PurchaseLine {
     boxes_count: number | null;
     pieces_per_packet: number | null;
     boxes_per_carton: number | null;
+    shares_carton: boolean;
     carton_cbm: number | null;
     unit_cost: number;
     quantity: number;
@@ -414,6 +415,7 @@ function LinesTable({ invoice, canViewItems }: { invoice: PurchaseInvoice; canVi
                                 <td className="px-3 py-3 whitespace-nowrap">
                                     <span className="tabular-nums">{number(line.cartons_count)}</span>
                                     {line.boxes_per_carton !== null && below('per_carton', { value: number(line.boxes_per_carton) })}
+                                    {line.shares_carton && <span className="block text-xs text-warning">{t('filament/resources/invoice_item.fields.shares_carton')}</span>}
                                 </td>
                                 <td className="px-3 py-3 whitespace-nowrap text-info">
                                     <span className="tabular-nums">{number(line.cbm, 3)}</span>

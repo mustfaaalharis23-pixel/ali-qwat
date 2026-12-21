@@ -18,6 +18,7 @@ return [
         'I' => 'Cartons (optional)',
         'J' => 'Total pieces (optional)',
         'K' => 'Line amount (CNY, optional)',
+        'L' => 'Shared carton (optional)',
     ],
     'instructions' => [
         'Fill the Order sheet from row 4. Use one row per item and price. Keep the workbook title and column headings.',

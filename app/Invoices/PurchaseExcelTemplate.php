@@ -35,6 +35,7 @@ class PurchaseExcelTemplate
         'G' => '颜色',
         'H' => '度数',
         'K' => '总额',
+        'L' => '混装箱',
     ];
 
     /** @return array{order_tab: string, order_title: string, start_row: string, guide_tab: string, guide_title: string, columns: array<string, string>, instructions: list<string>} */

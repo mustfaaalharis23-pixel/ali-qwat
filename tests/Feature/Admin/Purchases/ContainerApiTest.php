@@ -107,6 +107,31 @@ class ContainerApiTest extends TestCase
     }
 
     /**
+     * EN: The split window says which lines share a carton and the part of the carton each fills (4 of 10 packets is 0.4),
+     *     and sending the shared cartons ships those lines whole into the container while the regular line stays.
+     * AR: نافذة التقسيم تگول ياهي البنود بكارتونة مشتركة وحصة كل بند من الكارتونة (4 من 10 باكيتات يعني 0.4)،
+     *     وإرسال الكراتين المشتركة يشحن هاي البنود كاملة للكونتينر والبند العادي يبقى.
+     */
+    public function test_the_shared_cartons_of_an_invoice_are_split_into_the_container(): void
+    {
+        $container = Container::factory()->create();
+        $invoice = $this->invoiceWithCartons(4);
+        foreach ([4, 6] as $packets) {
+            InvoiceItem::factory()->create(['invoice_id' => $invoice->id, 'boxes_count' => $packets, 'pieces_per_packet' => 12, 'boxes_per_carton' => 10, 'carton_cbm' => 0.5, 'unit_cost' => 1, 'price' => $packets * 12, 'shares_carton' => true]);
+        }
+        $this->actingAs($this->userWith('container.view', 'container.update', 'invoice.view'));
+
+        $lines = collect($this->getJson("/admin-api/containers/{$container->id}/splittable/{$invoice->id}")->assertOk()->json('lines'))->sortBy('id')->values();
+        $this->assertSame([false, true, true], $lines->pluck('shares_carton')->all());
+        $this->assertEqualsWithDelta([4, 0.4, 0.6], $lines->pluck('cartons_count')->all(), 0.000001);
+
+        $this->postJson("/admin-api/containers/{$container->id}/split", ['invoice_id' => $invoice->id, 'cartons' => [], 'shared_cartons' => true])->assertOk();
+
+        $this->assertEqualsCanonicalizing([4, 6], $container->invoices()->sole()->items()->pluck('boxes_count')->all());
+        $this->assertSame(1, $invoice->items()->count());
+    }
+
+    /**
      * EN: In both add windows an invoice on the way or received in Iraq is listed after the ones still in China, with the reason it
      *     cannot be added (its stage); one still in China has no reason.
      * AR: بالنافذتين الفاتورة اللي بالطريق أو مستلمة بالعراق تطلع بعد اللي بعدها بالصين، ويمها سبب إنها ما تنضاف (حالتها)،

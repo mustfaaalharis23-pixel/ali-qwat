@@ -37,7 +37,7 @@ import { useT } from '../../lib/i18n';
 import { CreateAnotherButton } from '../../components/CreateAnotherButton';
 import { QuickCreate } from '../../components/QuickCreate';
 import { useSession } from '../../lib/session';
-import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DateInput, Field, Input, Modal, PageSpinner, Textarea, toast, type Tone } from '../../components/ui';
+import { Badge, Button, Card, CardBody, CardHeader, Checkbox, ConfirmDialog, DateInput, Field, Input, Modal, PageSpinner, Textarea, toast, type Tone } from '../../components/ui';
 import { PageHeader } from '../../components/PageHeader';
 import { SearchSelect, type SearchOption } from '../../components/SearchSelect';
 import { QueryError } from '../../pages/NotFound';
@@ -117,6 +117,8 @@ interface LineState {
     pieces_per_packet: string;
     item_packet: number | null;
     boxes_per_carton: string;
+    /** In a shared carton, which holds other items too, the line takes only the part of the carton its packets fill. */
+    shares_carton: boolean;
     carton_cbm: string;
     unit_cost: string;
     colors: ColorRow[];
@@ -178,6 +180,7 @@ const emptyLine = (): LineState => ({
     pieces_per_packet: '',
     item_packet: null,
     boxes_per_carton: '',
+    shares_carton: false,
     carton_cbm: '',
     unit_cost: '',
     colors: [],
@@ -218,7 +221,18 @@ function syncQuantity(line: LineState): LineState {
 }
 
 const lineTotal = (line: LineState) => Math.round(toNumber(line.boxes_count) * toNumber(line.pieces_per_packet) * toNumber(line.unit_cost) * 100) / 100;
-const cartonsOf = (line: LineState) => (line.boxes_count === '' || toNumber(line.boxes_per_carton) <= 0 ? null : Math.ceil(toNumber(line.boxes_count) / toNumber(line.boxes_per_carton)));
+/** The line's cartons: a partly filled carton counts as a whole one, except in a shared carton, where the line takes only the part it fills. */
+const cartonsOf = (line: LineState) => {
+    if (line.boxes_count === '' || toNumber(line.boxes_per_carton) <= 0) return null;
+    const cartons = toNumber(line.boxes_count) / toNumber(line.boxes_per_carton);
+    return line.shares_carton ? cartons : Math.ceil(cartons);
+};
+/** The cartons the shared lines fill together, which must be whole, or null when no line shares a carton. */
+const sharedCartonsOf = (lines: LineState[]) => {
+    const shared = lines.filter((line) => line.shares_carton);
+    return shared.length === 0 ? null : shared.reduce((sum, line) => sum + (cartonsOf(line) ?? 0), 0);
+};
+const isWhole = (cartons: number) => Math.round(cartons) >= 1 && Math.abs(cartons - Math.round(cartons)) <= 0.0001;
 const lineCbm = (line: LineState) => (cartonsOf(line) ?? 0) * toNumber(line.carton_cbm);
 const dinarsPerDollar = (rate: unknown) => (toNumber(rate) > 0 ? (toNumber(rate) * 1000) / 100 : null);
 
@@ -575,6 +589,16 @@ function SetLineRow({
                         <UnitInput value={line.boxes_per_carton} invalid={Boolean(error('boxes_per_carton'))} onChange={(value) => update({ boxes_per_carton: value })} />
                     </div>
                 </td>
+                <td className={cn(cell, 'text-center')}>
+                    <input
+                        type="checkbox"
+                        className="size-4 rounded border-line-strong accent-[var(--color-accent)]"
+                        checked={Boolean(line.shares_carton)}
+                        aria-label={field('shares_carton')}
+                        title={t('filament/resources/purchase_invoice.shares_carton_hint')}
+                        onChange={(event) => update({ shares_carton: event.target.checked })}
+                    />
+                </td>
                 <td className={cell}>
                     <div className="w-24">
                         <UnitInput value={line.carton_cbm} invalid={Boolean(error('carton_cbm'))} onChange={(value) => update({ carton_cbm: value })} />
@@ -618,7 +642,7 @@ function SetLineRow({
             </tr>
             {notes.length > 0 && (
                 <tr>
-                    <td colSpan={9 + (set ? 0 : 1) + (withPowers ? 1 : 0)} className="px-3 pb-2.5 text-xs">
+                    <td colSpan={10 + (set ? 0 : 1) + (withPowers ? 1 : 0)} className="px-3 pb-2.5 text-xs">
                         {notes.map((note) => (
                             <p key={note.key} className={note.tone === 'danger' ? 'text-danger' : note.tone === 'warning' ? 'text-warning' : 'text-muted'}>
                                 {note.text}
@@ -649,6 +673,7 @@ function SetTable({ withSetColumn, withPowers, children }: { withSetColumn: bool
                         <th className={head}>{field('sets')}</th>
                         <th className={head}>{field('pieces_per_packet')}</th>
                         <th className={head}>{field('boxes_per_carton')}</th>
+                        <th className={head}>{field('shares_carton')}</th>
                         <th className={head}>{field('carton_cbm')}</th>
                         {withPowers && <th className={head}>{t('filament/resources/purchase_invoice.color_entry.powers')}</th>}
                         <th className={cn(head, 'text-end')}>{t('filament/resources/purchase_invoice.fields.line_total')}</th>
@@ -831,9 +856,22 @@ function LineCard({
                                 <UnitInput id={id} value={line.pieces_per_packet} disabled={line.item_packet !== null} invalid={Boolean(error('pieces_per_packet'))} onChange={(value) => update({ pieces_per_packet: value }, true)} />
                             )}
                         </Field>
-                        <Field label={field('boxes_per_carton')} error={error('boxes_per_carton')} required hint={cartons !== null && <Facts facts={[fact('cartons', cartons, 'info', <Archive className="size-3" />)]} />}>
+                        <Field
+                            label={field('boxes_per_carton')}
+                            error={error('boxes_per_carton')}
+                            required
+                            hint={cartons !== null && <Facts facts={[fact(line.shares_carton ? 'shared_cartons' : 'cartons', cartons, 'info', <Archive className="size-3" />)]} />}
+                        >
                             {(id) => <UnitInput id={id} value={line.boxes_per_carton} invalid={Boolean(error('boxes_per_carton'))} onChange={(value) => update({ boxes_per_carton: value })} />}
                         </Field>
+                        <div className="col-span-2 self-center lg:col-span-1">
+                            <Checkbox
+                                label={field('shares_carton')}
+                                hint={t('filament/resources/purchase_invoice.shares_carton_hint')}
+                                checked={Boolean(line.shares_carton)}
+                                onChange={(checked) => update({ shares_carton: checked })}
+                            />
+                        </div>
                         <Field
                             label={field('carton_cbm')}
                             error={error('carton_cbm')}
@@ -1002,6 +1040,7 @@ function toState(invoice: PurchaseInvoice): FormValues {
                 pieces_per_packet: text(line.pieces_per_packet),
                 item_packet: line.item?.pieces_per_packet ?? null,
                 boxes_per_carton: text(line.boxes_per_carton),
+                shares_carton: Boolean(line.shares_carton),
                 carton_cbm: text(line.carton_cbm),
                 unit_cost: text(line.unit_cost),
                 colors: line.colors.map((color) => ({ key: newKey(), id: color.id, color_id: color.color_id, color_label: color.color, pieces: text(color.pieces) })),
@@ -1032,6 +1071,7 @@ function toPayload(values: FormValues, creating: boolean) {
             sets: line.sets,
             pieces_per_packet: line.pieces_per_packet,
             boxes_per_carton: line.boxes_per_carton,
+            shares_carton: Boolean(line.shares_carton),
             carton_cbm: line.carton_cbm,
             unit_cost: line.unit_cost,
             colors: line.colors.map((color) => ({ id: color.id, color_id: color.color_id, pieces: color.pieces })),
@@ -1232,6 +1272,7 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
                 boxes_count: text(line.boxes_count),
                 pieces_per_packet: text(line.pieces_per_packet),
                 boxes_per_carton: text(line.boxes_per_carton),
+                shares_carton: Boolean(line.shares_carton),
                 carton_cbm: text(line.carton_cbm),
                 unit_cost: text(line.unit_cost),
                 colors: line.colors.map((color) => ({ key: newKey(), color_id: color.color_id, color_label: color.color_label, pieces: text(color.pieces) })),
@@ -1249,6 +1290,7 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
     };
     const total = values.items.reduce((sum, line) => sum + lineTotal(line), 0);
     const totalCbm = values.items.reduce((sum, line) => sum + lineCbm(line), 0);
+    const sharedCartons = sharedCartonsOf(values.items);
     const rate = toNumber(values.exchange_rate);
     const perDollar = dinarsPerDollar(values.dinar_rate);
     const remaining = total - paidAmount;
@@ -1511,6 +1553,13 @@ function InvoiceForm({ initial, invoiceId, canChangeRate, canViewCostPrice, canC
                             </Button>
                         ))}
                 </div>
+
+                {sharedCartons !== null && !isWhole(sharedCartons) && (
+                    <p className="flex items-center gap-2 rounded-lg border border-danger/40 bg-danger/5 px-3.5 py-2.5 text-sm text-danger">
+                        <CircleAlert className="size-4 shrink-0" />
+                        {t('invoices.validation.shared_cartons_must_be_whole', { cartons: number(sharedCartons) })}
+                    </p>
+                )}
 
                 <Card>
                     <CardHeader title={t('filament/resources/purchase_invoice.sections.amounts')} icon={<Banknote className="size-4.5" />} />

@@ -99,6 +99,7 @@ return [
     'groups_hint' => '将该明细行的包分成若干组：每组由若干包组成，这些包为同一度数（或无度数）且颜色相同，各组包数之和必须等于包数。同一度数可以搭配其他颜色重复出现。若明细行既无度数也无颜色（如太阳镜），请留空。',
     'no_colors' => '无颜色',
     'colors_hint' => '一包中每种颜色各有多少副；合计必须等于每包副数（:pieces）。若包无颜色，请留空。',
+    'shares_carton_hint' => '与其他商品装在同一批箱子里。该明细行只按其包数占用箱子的一部分，混装的各行合计必须装满整箱。',
     'cbm_price_hint' => '每个明细行的运费 = 其 CBM × 此价格；计算使用的是此价格，而不是集装箱的价格。采购单进入集装箱之前可以修改，之后将永久锁定。',
     'cbm_price_locked_hint' => '已锁定：采购单已进入集装箱。运费按此价格计算，而不是按集装箱的价格。',
     'final_cost_modal' => [
@@ -168,6 +169,7 @@ return [
         'line_total' => '合计 :value',
         'final_dozen_cost_iqd' => '每打最终 :value IQD',
         'final_dozen_cost_usd' => '每打最终 :value $',
+        'shared_cartons' => '混装箱的 :value 箱',
         'cartons' => ':value 箱',
         'line_cbm' => ':value CBM',
         'transport_cost' => '运费 :value $',
@@ -197,6 +199,7 @@ return [
         'final_dozen_cost_iqd' => '一打的第纳尔最终成本：一副的最终成本 × 12。此成本即成为商品的成本',
         'final_dozen_cost_usd' => '一打的美元最终成本：一副的最终成本 × 12。此成本即成为商品的成本',
         'cartons' => '该明细行的箱数：包数 ÷ 每箱包数，未装满的箱按整箱计算',
+        'shared_cartons' => '该明细行占混装箱的部分：包数 ÷ 每箱包数。混装的各行合计装满整箱',
         'line_cbm' => '该明细行的体积：箱数 × 一箱的体积',
         'transport_cost' => '该明细行的美元运费：其 CBM × 采购单的每 CBM 价格',
         'transport_cost_per_piece' => '一副的美元运费：该明细行的运费 ÷ 其副数',

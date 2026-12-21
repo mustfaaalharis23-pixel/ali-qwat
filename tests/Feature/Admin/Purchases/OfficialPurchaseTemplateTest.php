@@ -179,6 +179,31 @@ class OfficialPurchaseTemplateTest extends TestCase
     }
 
     /**
+     * EN: A factory that adds the "混装箱" (shared carton) column to the official workbook marks the rows packed in a shared carton with "是":
+     *     10 and 15 packets of a carton that holds 25 are read as shared lines of 0.4 and 0.6 of a carton, 1 carton in all.
+     * AR: المعمل اللي يضيف عمود "混装箱" (كارتونة مشتركة) للقالب الرسمي يأشّر السطور المعبّاة بكارتونة مشتركة بـ "是":
+     *     10 و15 باكيت من كارتونة تشيل 25 ينقرن بنود مشتركة 0.4 و0.6 كارتونة، يعني كارتونة وحدة بالمجموع.
+     */
+    public function test_the_rows_of_a_shared_carton_are_read_from_the_official_workbook(): void
+    {
+        $this->catalog();
+        Item::factory()->create(['name' => '002', 'pieces_per_packet' => 24]);
+
+        $response = $this->postJson(self::UPLOAD_URL, ['file' => $this->officialFile([
+            ['001', null, null, 'black:24', 10, 24, 25, 1.25, 300, 0.03, '是'],
+            ['002', null, null, 'black:24', 15, 24, 25, 1.25, 450, 0.03, '是'],
+        ], extraHeading: '混装箱')]);
+
+        $response->assertOk()->assertJsonCount(2, 'lines')
+            ->assertJsonPath('lines.0.shares_carton', true)
+            ->assertJsonPath('lines.1.shares_carton', true)
+            ->assertJsonCount(0, 'issues');
+        $this->assertEqualsWithDelta(0.4, $response->json('lines.0.cartons'), 0.000001);
+        $this->assertEqualsWithDelta(0.6, $response->json('lines.1.cartons'), 0.000001);
+        $this->assertEqualsWithDelta(1, $response->json('summary.read.cartons'), 0.000001);
+    }
+
+    /**
      * EN: Uploading the official purchase workbook on the items screen explains that it belongs to the purchase invoice screen.
      * AR: رفع قالب الشراء الرسمي بشاشة المواد يوضح إن مكانه شاشة فاتورة الشراء.
      */
@@ -221,8 +246,11 @@ class OfficialPurchaseTemplateTest extends TestCase
      * @param  list<list<string|int|float|null>>  $rows
      * @param  array{int, int}|null  $swappedColumns
      */
-    private function officialFile(array $rows, bool $keepExample = true, ?array $swappedColumns = null): UploadedFile
+    private function officialFile(array $rows, bool $keepExample = true, ?array $swappedColumns = null, ?string $extraHeading = null): UploadedFile
     {
+        $headings = $extraHeading === null
+            ? [self::CHINESE_HEADINGS, self::ARABIC_HEADINGS]
+            : [[...self::CHINESE_HEADINGS, $extraHeading], [...self::ARABIC_HEADINGS, null]];
         $path = tempnam(sys_get_temp_dir(), 'official-purchase-');
         $arrange = function (array $row) use ($swappedColumns): array {
             if ($swappedColumns !== null) {
@@ -236,7 +264,7 @@ class OfficialPurchaseTemplateTest extends TestCase
         $writer->openToFile($path);
 
         try {
-            foreach ([self::CHINESE_HEADINGS, self::ARABIC_HEADINGS, ...($keepExample ? [self::EXAMPLE_ROW] : []), ...$rows] as $row) {
+            foreach ([...$headings, ...($keepExample ? [self::EXAMPLE_ROW] : []), ...$rows] as $row) {
                 $writer->addRow(Row::fromValues($arrange($row)));
             }
 

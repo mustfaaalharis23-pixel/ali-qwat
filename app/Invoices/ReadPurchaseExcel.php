@@ -72,6 +72,18 @@ class ReadPurchaseExcel
     ];
 
     /**
+     * The column of the templates that marks a row packed in a shared carton, which holds other items too.
+     */
+    private const string SHARED_CARTON_COLUMN = 'L';
+
+    /**
+     * What a factory writes in that column, in lower case, for a row in a shared carton and for a row that is not in one.
+     */
+    private const array IN_A_SHARED_CARTON = ['1', 'yes', 'y', 'true', '是', 'نعم'];
+
+    private const array NOT_IN_A_SHARED_CARTON = ['0', 'no', 'n', 'false', '否', 'لا'];
+
+    /**
      * "+50-25box": 25 packets of power 0.50, or "+1.50-25box" written as the power itself.
      */
     private const string POWER = '/\+?\s*(\d+(?:\.\d+)?)\s*-\s*(\d+)\s*box(?:es)?/iu';
@@ -229,12 +241,54 @@ class ReadPurchaseExcel
 
         return [
             'lines' => $lines,
-            'issues' => [],
+            'issues' => $this->sharedCartonIssues($lines),
             'summary' => [
                 'written' => ['packets' => null, 'cartons' => null, 'amount' => null],
                 'read' => $this->summary($lines, requireEveryLine: true),
             ],
         ];
+    }
+
+    /**
+     * The rows in a shared carton must fill whole cartons together, because an invoice whose shared cartons are partly
+     * filled cannot be saved: 10 and 10 packets of a carton that holds 25 fill only 0.8 of one. Rows whose cartons are
+     * not known are left to their own errors.
+     *
+     * @param  list<array<string, mixed>>  $lines
+     * @return list<Issue>
+     */
+    private function sharedCartonIssues(array $lines): array
+    {
+        $shared = collect($lines)->where('shares_carton', true);
+
+        if ($shared->isEmpty() || $shared->contains(fn (array $line): bool => $line['cartons'] === null)) {
+            return [];
+        }
+
+        $cartons = (float) $shared->sum('cartons');
+
+        if (round($cartons) >= 1 && abs($cartons - round($cartons)) <= 0.0001) {
+            return [];
+        }
+
+        return [$this->issue('shared_cartons_incomplete', self::ERROR, ['cartons' => round($cartons, 2)])];
+    }
+
+    /**
+     * Whether the row is marked as packed in a shared carton. An empty cell is not, and a mark that is not understood
+     * is reported and read as not shared.
+     *
+     * @param  list<Issue>  $issues
+     */
+    private function sharesCarton(mixed $mark, array &$issues, int $row): bool
+    {
+        $text = mb_strtolower($this->text($mark) ?? '');
+
+        if ($text !== '' && ! in_array($text, [...self::IN_A_SHARED_CARTON, ...self::NOT_IN_A_SHARED_CARTON], true)) {
+            $issues[] = $this->issue('shared_carton_not_understood', self::ERROR, ['text' => $text], $row);
+        }
+
+        return in_array($text, self::IN_A_SHARED_CARTON, true);
     }
 
     /**
@@ -288,7 +342,12 @@ class ReadPurchaseExcel
         $packet = $values['pieces_per_packet'];
         $boxesPerCarton = $values['boxes_per_carton'];
         $price = $values['price'];
-        $cartons = $packets !== null && $boxesPerCarton !== null ? ceil($packets / $boxesPerCarton) : null;
+        $sharesCarton = $this->sharesCarton($row[self::SHARED_CARTON_COLUMN] ?? null, $issues, $number);
+        $cartons = match (true) {
+            $packets === null || $boxesPerCarton === null => null,
+            $sharesCarton => round($packets / $boxesPerCarton, 6),
+            default => ceil($packets / $boxesPerCarton),
+        };
         $pieces = $packets !== null && $packet !== null ? $packets * $packet : null;
         $amount = $pieces !== null && $price !== null ? round($pieces * $price, 2) : null;
 
@@ -302,7 +361,9 @@ class ReadPurchaseExcel
             }
 
             $written = $this->number($row[$column]);
-            if ($written === null || $written < 0 || ($field !== 'amount' && ! is_int($written))) {
+            $mayBeAPart = $field === 'amount' || ($field === 'cartons' && $sharesCarton);
+
+            if ($written === null || $written < 0 || (! $mayBeAPart && ! is_int($written))) {
                 $issues[] = $this->issue('invalid_numbers', self::WARNING, ['fields' => [$field]], $number);
             } elseif ($expected !== null) {
                 $this->compare($issues, $type, $written, $expected, $number);
@@ -321,6 +382,7 @@ class ReadPurchaseExcel
             'packets' => $packets,
             'pieces_per_packet' => $packet,
             'boxes_per_carton' => $boxesPerCarton,
+            'shares_carton' => $sharesCarton,
             'cartons' => $cartons === null ? null : $this->tidy($cartons),
             'carton_cbm' => $values['carton_cbm'],
             'unit_cost' => $price,
@@ -491,6 +553,7 @@ class ReadPurchaseExcel
             'packets' => $packetsKnown ? $this->tidy($packets) : null,
             'pieces_per_packet' => $packet,
             'boxes_per_carton' => $boxesPerCarton,
+            'shares_carton' => false,
             'cartons' => $cartons,
             'carton_cbm' => null,
             'unit_cost' => $unitCost,

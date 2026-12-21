@@ -58,6 +58,7 @@ return [
         'not_chosen' => '未选择',
         'pieces_per_packet' => '每包副数',
         'boxes_per_carton' => '每箱包数',
+        'shares_carton' => '混装箱',
         'carton_cbm' => '单箱体积（立方米）',
         'unit_cost' => '每副价格',
         'colors' => '颜色',

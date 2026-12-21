@@ -301,6 +301,44 @@ class MergeSplitPartTest extends TestCase
     }
 
     /**
+     * EN: Given a regular line of 100 packets in 10 cartons of 0.2 CBM, and two lines of 4 and 6 packets that share one carton of 10,
+     *     whose shared carton was split off into a part. The part is merged back.
+     *     Then the original has its three lines again, the two that came back are still shared (1 carton together),
+     *     and the original is 11 cartons, 2.2 CBM, again.
+     * AR: بند عادي 100 باكيت بـ 10 كراتين حجم الوحدة 0.2 CBM، وبندين 4 و6 باكيتات يتشاركن كارتونة وحدة تشيل 10،
+     *     وكارتونتهم المشتركة انفصلت لجزء. الجزء يرجع للأصلية.
+     *     فالأصلية ترجع بيها بنودها الثلاثة، والبندين الراجعين يبقن مشتركات (كارتونة وحدة سوا)،
+     *     والأصلية ترجع 11 كارتونة، يعني 2.2 CBM.
+     */
+    public function test_the_lines_of_a_shared_carton_come_back_still_shared(): void
+    {
+        $invoice = $this->purchaseInvoice();
+        $regular = $this->addLine($invoice, boxesCount: 100, boxQuantity: 12, boxesPerCarton: 10, cartonCbm: 0.2, unitCost: 1);
+        foreach ([4, 6] as $packets) {
+            InvoiceItem::factory()->create([
+                'invoice_id' => $invoice->id,
+                'specific_description_id' => Item::factory()->create()->specificDescription->id,
+                'boxes_count' => $packets,
+                'pieces_per_packet' => 12,
+                'boxes_per_carton' => 10,
+                'carton_cbm' => 0.2,
+                'price' => $packets * 12,
+                'shares_carton' => true,
+            ]);
+        }
+        $part = (new SplitPurchaseInvoice)->handle($invoice, Container::factory()->create(), [], withSharedCartons: true);
+
+        $original = $this->merge($part)->fresh();
+
+        $lines = $original->items()->orderBy('boxes_count')->get();
+        $this->assertEquals([4, 6, 100], $lines->pluck('boxes_count')->all());
+        $this->assertSame([true, true, false], $lines->pluck('shares_carton')->all());
+        $this->assertEqualsWithDelta(11, $lines->sum('cartons_count'), 0.000001);
+        $this->assertEqualsWithDelta(2.2, $original->cbm, 0.000001);
+        $this->assertEquals(100, $regular->fresh()->boxes_count);
+    }
+
+    /**
      * EN: After the merge the part is removed for good, with its lines, so it cannot be restored from the trash and counted twice,
      *     and it leaves its container with it. The original stays in no container.
      * AR: بعد الدمج الجزء ينمسح نهائياً ويا بنوده، حتى ما ينرجع من سلة المحذوفات وينحسب مرتين،

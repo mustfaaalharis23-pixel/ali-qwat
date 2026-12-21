@@ -27,6 +27,7 @@ use Illuminate\Validation\ValidationException;
     'boxes_count',
     'pieces_per_packet',
     'boxes_per_carton',
+    'shares_carton',
     'cartons_count',
     'carton_cbm',
     'produced_at',
@@ -181,7 +182,8 @@ class InvoiceItem extends BaseModel
      * it is packed the way its item is (the item's pieces in a packet, when the item has a packet size),
      * its packets and the pieces in one packet are whole numbers, its quantity in pieces is packets (boxes) × pieces per packet,
      * its cartons are its packets ÷ the packets one carton holds, with a partly filled carton counted as a whole one,
-     * and its CBM is cartons × the CBM of one carton.
+     * and its CBM is cartons × the CBM of one carton. A line in a shared carton, which holds other items too, takes only
+     * the part of the carton its packets fill: 5 packets of a carton that holds 25 are 0.2 of a carton.
      *
      * @throws ValidationException
      */
@@ -204,6 +206,7 @@ class InvoiceItem extends BaseModel
             $this->boxes_count = 1;
             $this->pieces_per_packet = 1;
             $this->boxes_per_carton = null;
+            $this->shares_carton = false;
             $this->cartons_count = null;
             $this->carton_cbm = null;
             $this->cbm = 0;
@@ -241,9 +244,12 @@ class InvoiceItem extends BaseModel
             $this->quantity = $this->boxes_count * $this->pieces_per_packet;
         }
 
-        $this->cartons_count = $this->boxes_count !== null && $this->boxes_per_carton > 0
-            ? ceil($this->boxes_count / $this->boxes_per_carton)
-            : null;
+        $this->shares_carton = (bool) $this->shares_carton;
+        $this->cartons_count = match (true) {
+            $this->boxes_count === null || ! ($this->boxes_per_carton > 0) => null,
+            $this->shares_carton => $this->boxes_count / $this->boxes_per_carton,
+            default => ceil($this->boxes_count / $this->boxes_per_carton),
+        };
 
         $this->cbm = $this->cartons_count !== null && $this->carton_cbm !== null ? $this->cartons_count * $this->carton_cbm : 0;
 
@@ -428,6 +434,7 @@ class InvoiceItem extends BaseModel
             'boxes_count' => 'float',
             'pieces_per_packet' => 'float',
             'boxes_per_carton' => 'float',
+            'shares_carton' => 'boolean',
             'cartons_count' => 'float',
             'carton_cbm' => 'float',
             'cbm' => 'float',

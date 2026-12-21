@@ -26,6 +26,7 @@ interface ExcelLine {
     packets: number | null;
     pieces_per_packet: number | null;
     boxes_per_carton: number | null;
+    shares_carton: boolean;
     cartons: number | null;
     carton_cbm: number | null;
     unit_cost: number | null;
@@ -52,6 +53,7 @@ export interface ImportedLine {
     boxes_count: number | null;
     pieces_per_packet: number | null;
     boxes_per_carton: number | null;
+    shares_carton: boolean;
     carton_cbm: number | null;
     unit_cost: number | null;
     colors: { color_id: number | null; color_label: string; pieces: number }[];
@@ -226,6 +228,7 @@ function ExcelReview({ name, result, onClose, onFill }: { name: string; result: 
                 boxes_count: line.packets,
                 pieces_per_packet: line.pieces_per_packet,
                 boxes_per_carton: line.boxes_per_carton,
+                shares_carton: Boolean(line.shares_carton),
                 carton_cbm: line.carton_cbm,
                 unit_cost: line.unit_cost,
                 colors: line.colors.map((color) => {
@@ -438,7 +441,7 @@ function LineReview({ line, issues, item, colors }: { line: ExcelLine; issues: E
         [label('packets'), number(line.packets)],
         [label('pieces_per_packet'), number(line.pieces_per_packet)],
         [label('boxes_per_carton'), number(line.boxes_per_carton)],
-        [label('cartons'), number(line.cartons)],
+        [label('cartons'), line.shares_carton ? `${number(line.cartons)} · ${label('shares_carton')}` : number(line.cartons)],
         [label('carton_cbm'), number(line.carton_cbm, 6)],
         [label('unit_cost'), yuan(line.unit_cost)],
         [label('amount'), yuan(line.amount)],

@@ -58,6 +58,7 @@ return [
         'not_chosen' => 'ما مختارة',
         'pieces_per_packet' => 'قطع الباكيت',
         'boxes_per_carton' => 'باكيت بالكارتون',
+        'shares_carton' => 'كارتونة مشتركة',
         'carton_cbm' => 'حجم الكارتون (CBM)',
         'unit_cost' => 'سعر القطعة',
         'colors' => 'الألوان',

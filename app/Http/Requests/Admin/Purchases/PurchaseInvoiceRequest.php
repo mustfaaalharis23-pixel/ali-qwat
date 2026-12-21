@@ -165,6 +165,7 @@ class PurchaseInvoiceRequest extends FormRequest
             'items.*.pieces_per_packet' => ['required', 'integer', 'min:0'],
             'items.*.boxes_per_carton' => ['required', 'numeric', 'gt:0'],
             'items.*.carton_cbm' => ['required', 'numeric', 'gt:0'],
+            'items.*.shares_carton' => ['nullable', 'boolean'],
             'items.*.unit_cost' => ['required', 'numeric', 'min:0'],
             'items.*.colors' => ['nullable', 'array'],
             'items.*.colors.*.id' => ['nullable', 'integer'],
@@ -216,6 +217,7 @@ class PurchaseInvoiceRequest extends FormRequest
 
     /**
      * The groups of a line add up to its packets, and the colors of a line fill its packet, as the panel's form checks them.
+     * The lines in a shared carton fill whole cartons together.
      *
      * @return array<int, Closure(Validator): void>
      */
@@ -255,7 +257,44 @@ class PurchaseInvoiceRequest extends FormRequest
                     }
                 }
             }
+
+            $this->checkTheSharedCartons($validator);
         }];
+    }
+
+    /**
+     * The lines in a shared carton must fill whole cartons together, each by its packets ÷ the packets its carton holds:
+     * 10 and 15 packets of a carton that holds 25 fill one carton, and 10 and 10 fill only 0.8 of one, which is refused
+     * on every shared line. A shared line without its packets or its packing is left to its own rules.
+     */
+    private function checkTheSharedCartons(Validator $validator): void
+    {
+        $shared = array_filter(
+            (array) $this->input('items', []),
+            fn (mixed $line): bool => is_array($line) && filter_var($line['shares_carton'] ?? false, FILTER_VALIDATE_BOOLEAN),
+        );
+        $cartons = 0.0;
+
+        foreach ($shared as $line) {
+            $packets = $this->packetsOf($line);
+            $packetsPerCarton = is_numeric($line['boxes_per_carton'] ?? null) ? (float) $line['boxes_per_carton'] : 0.0;
+
+            if ($packets === null || $packetsPerCarton <= 0) {
+                return;
+            }
+
+            $cartons += $packets / $packetsPerCarton;
+        }
+
+        if ($shared === [] || (round($cartons) >= 1 && abs($cartons - round($cartons)) <= 0.0001)) {
+            return;
+        }
+
+        foreach (array_keys($shared) as $index) {
+            $validator->errors()->add("items.{$index}.shares_carton", __('invoices.validation.shared_cartons_must_be_whole', [
+                'cartons' => Number::format($cartons, maxPrecision: 2),
+            ]));
+        }
     }
 
     /**
@@ -292,6 +331,7 @@ class PurchaseInvoiceRequest extends FormRequest
             'items.*.pieces_per_packet' => $line('pieces_per_packet'),
             'items.*.boxes_per_carton' => $line('boxes_per_carton'),
             'items.*.carton_cbm' => $line('carton_cbm'),
+            'items.*.shares_carton' => $line('shares_carton'),
             'items.*.unit_cost' => __('filament/resources/purchase_invoice.fields.unit_cost'),
             'items.*.colors.*.color_id' => $line('color_id'),
             'items.*.colors.*.pieces' => $line('pieces'),

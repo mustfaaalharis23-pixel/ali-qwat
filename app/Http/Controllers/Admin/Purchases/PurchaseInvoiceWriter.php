@@ -121,6 +121,7 @@ class PurchaseInvoiceWriter
                     'pieces_per_packet' => $piecesPerPacket,
                     'boxes_per_carton' => $data['boxes_per_carton'],
                     'carton_cbm' => $data['carton_cbm'],
+                    'shares_carton' => (bool) ($data['shares_carton'] ?? false),
                     'unit_cost' => (float) $data['unit_cost'],
                     'price' => $request->lineTotal($data),
                 ])->save();

@@ -76,6 +76,7 @@ class MergeSplitPart
             'boxes_count' => $partLine->boxes_count,
             'pieces_per_packet' => $partLine->pieces_per_packet,
             'boxes_per_carton' => $partLine->boxes_per_carton,
+            'shares_carton' => $partLine->shares_carton,
             'carton_cbm' => $partLine->carton_cbm,
             'produced_at' => $partLine->produced_at,
             'price' => $partLine->price,
@@ -96,7 +97,8 @@ class MergeSplitPart
     }
 
     /**
-     * Two lines are the same line when they are of the same description, colors in a packet, and powers, packed the same way,
+     * Two lines are the same line when they are of the same description, colors in a packet, and powers, packed the same way
+     * (both in a shared carton or both not),
      * at the same unit cost, and produced on the same date, as a line and the part split off it are.
      * So one item bought at two powers on two lines stays two lines.
      */
@@ -107,6 +109,7 @@ class MergeSplitPart
             && $this->groupKeysOf($line) === $this->groupKeysOf($partLine)
             && $this->sameNumber($line->pieces_per_packet, $partLine->pieces_per_packet)
             && $this->sameNumber($line->boxes_per_carton, $partLine->boxes_per_carton)
+            && $line->shares_carton === $partLine->shares_carton
             && $this->sameNumber($line->carton_cbm, $partLine->carton_cbm)
             && $this->sameNumber($line->unit_cost, $partLine->unit_cost)
             && $line->produced_at?->toDateString() === $partLine->produced_at?->toDateString();
