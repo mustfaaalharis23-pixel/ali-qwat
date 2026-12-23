@@ -41,6 +41,9 @@ export function OrderPage() {
 
     const order = data.data;
     const seesCost = order.can.see_cost;
+    const sum = (value: (line: OrderDetails['lines'][number]) => number | null) => order.lines.reduce((total, line) => total + (value(line) ?? 0), 0);
+    const totals = { quantity: sum((line) => line.quantity), packets: sum((line) => line.packets), pieces: sum((line) => line.pieces), price: sum((line) => line.total_price), profit: sum((line) => line.profit) };
+    const discounted = order.discount > 0.0001;
 
     return (
         <>
@@ -146,7 +149,7 @@ export function OrderPage() {
                     </Card>
                 )}
 
-                <Card>
+                <Card className="overflow-hidden">
                     <CardHeader icon={<ListOrdered className="size-4.5" />} title={field('items')} />
                     <div className="overflow-x-auto">
                         <table className="w-full text-sm">
@@ -191,6 +194,45 @@ export function OrderPage() {
                                     </tr>
                                 ))}
                             </tbody>
+                            {order.lines.length > 0 && (
+                                <tfoot className="border-t border-line-strong bg-subtle/60">
+                                    <tr className="font-semibold">
+                                        <td className="px-4 py-3">{t('filament/resources/order.checkout.total')}</td>
+                                        <td className="px-4 py-3 text-end tabular-nums">
+                                            {number(totals.quantity)}
+                                            <p className="text-xs font-normal text-muted">
+                                                {order.lines.every((line) => line.is_by_piece)
+                                                    ? t('filament/resources/order.checkout.pieces', { value: number(totals.pieces) })
+                                                    : t('filament/resources/order.packets_and_pieces', { packets: number(totals.packets), pieces: number(totals.pieces) })}
+                                            </p>
+                                        </td>
+                                        <td />
+                                        <td className="px-4 py-3 text-end tabular-nums">{number(totals.price)}</td>
+                                        {seesCost && <td />}
+                                        {seesCost && <td className="px-4 py-3 text-end text-success tabular-nums">{number(totals.profit)}</td>}
+                                    </tr>
+                                    {discounted && (
+                                        <>
+                                            <tr className="border-t border-line">
+                                                <td className="px-4 py-2.5 text-muted" colSpan={3}>
+                                                    {t('filament/resources/order.checkout.discount_value')}
+                                                </td>
+                                                <td className="px-4 py-2.5 text-end text-danger tabular-nums">
+                                                    <span dir="ltr">-{number(order.discount)}</span>
+                                                </td>
+                                                {seesCost && <td colSpan={2} />}
+                                            </tr>
+                                            <tr className="border-t border-line font-semibold">
+                                                <td className="px-4 py-3" colSpan={3}>
+                                                    {t('filament/resources/order.checkout.net_total')}
+                                                </td>
+                                                <td className="px-4 py-3 text-end text-accent tabular-nums">{number(order.total_amount)}</td>
+                                                {seesCost && <td colSpan={2} />}
+                                            </tr>
+                                        </>
+                                    )}
+                                </tfoot>
+                            )}
                         </table>
                     </div>
                 </Card>
