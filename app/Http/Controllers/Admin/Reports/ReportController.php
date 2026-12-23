@@ -7,6 +7,7 @@ use App\Metrics\Currency;
 use App\Metrics\FormattedValue;
 use App\Models\Supplier;
 use App\Reports\GoldenReport;
+use App\Reports\ItemDetailsReport;
 use App\Reports\ItemSalesReport;
 use App\Reports\PayoffsReport;
 use App\Reports\PurchasesReport;
@@ -18,7 +19,7 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * The period reports of the admin application: sales, purchases, item sales, the golden report, and the payoffs.
+ * The period reports of the admin application: sales, purchases, item sales, the golden report, the payoffs, and the item details.
  *
  * Every report is its own class in app/Reports, so the rows and the totals are worked out there.
  * A report opens on the last three months until today, and a period is a single day when it has no end. As in the panel,
@@ -37,6 +38,7 @@ class ReportController extends Controller
         'item-sales' => ItemSalesReport::class,
         'golden' => GoldenReport::class,
         'payoffs' => PayoffsReport::class,
+        'item-details' => ItemDetailsReport::class,
     ];
 
     /**
@@ -66,6 +68,15 @@ class ReportController extends Controller
 
         if ($opened instanceof GoldenReport) {
             $payload += $this->goldenSummary($opened->summary());
+        }
+
+        if ($opened instanceof SalesReport) {
+            $payload['by_sale_type'] = $opened->bySaleType();
+        }
+
+        if ($opened instanceof ItemDetailsReport) {
+            $payload['summary'] = $opened->summary();
+            $payload['item'] = $opened->itemPayload();
         }
 
         return response()->json($payload);
@@ -135,6 +146,7 @@ class ReportController extends Controller
     {
         return match ($report) {
             'item-sales' => ['sort' => ['nullable', 'in:quantity,amount']],
+            'item-details' => ['item_id' => ['nullable', 'integer', 'exists:items,id']],
             'golden' => [
                 'lists' => ['nullable', 'array'],
                 'lists.*' => ['in:profit,quantity,amount'],
@@ -154,6 +166,7 @@ class ReportController extends Controller
     {
         return match ($report) {
             'item-sales' => ['sort' => $validated['sort'] ?? 'quantity'],
+            'item-details' => ['item_id' => isset($validated['item_id']) ? (int) $validated['item_id'] : null],
             'golden' => [
                 'lists' => array_values(array_intersect(['profit', 'quantity', 'amount'], $validated['lists'] ?? [])) ?: ['profit', 'quantity', 'amount'],
                 'count' => (int) ($validated['count'] ?? 10),

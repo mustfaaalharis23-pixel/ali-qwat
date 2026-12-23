@@ -10,6 +10,7 @@ return [
     'columns' => [
         'item' => 'المادة',
         'quantity' => 'الكمية المباعة (درزن)',
+        'packets' => 'الباكيت',
         'amount' => 'مبلغ المبيعات',
     ],
     'totals' => [

@@ -69,6 +69,7 @@ class GoldenReport extends Report
             $this->column('item', __('filament/reports/golden.columns.item')),
             $this->column('lists', __('filament/reports/golden.columns.lists')),
             $this->column('quantity', __('filament/reports/golden.columns.quantity')),
+            $this->column('packets', __('filament/reports/golden.columns.packets')),
             $this->column('amount', __('filament/reports/golden.columns.amount')),
             $this->column('sales_share', __('filament/reports/golden.columns.sales_share')),
             $this->column('profit', __('filament/reports/golden.columns.profit')),
@@ -85,7 +86,7 @@ class GoldenReport extends Report
         $this->periodProfit = Order::salesProfit($period);
 
         $chosenLists = $this->chosenLists($sales);
-        $names = Item::withTrashed()->whereIn('id', $sales->pluck('item_id'))->pluck('name', 'id');
+        $items = Item::withTrashed()->whereIn('id', $sales->pluck('item_id'))->get(['id', 'name', 'pieces_per_packet'])->keyBy('id');
 
         return $sales
             ->filter(fn (object $item): bool => isset($chosenLists[$item->item_id]))
@@ -93,9 +94,10 @@ class GoldenReport extends Report
             ->values()
             ->map(fn (object $item, int $index): array => [
                 'rank' => $index + 1,
-                'item' => (string) $names[$item->item_id],
+                'item' => (string) $items[$item->item_id]->name,
                 'lists' => $this->listLabels($chosenLists[$item->item_id]),
                 'quantity' => (float) $item->sold_quantity,
+                'packets' => $items[$item->item_id]->soldPackets((float) $item->sold_pieces),
                 'amount' => (float) $item->sold_amount,
                 'sales_share' => $this->share((float) $item->sold_amount, $this->periodSales),
                 'profit' => (float) $item->profit,
@@ -173,7 +175,7 @@ class GoldenReport extends Report
             ->whereNotNull('item_id')
             ->whereHas('order', fn (Builder $query): Builder => $period->applyTo($query, 'date'))
             ->toBase()
-            ->selectRaw('item_id, sum(quantity) as sold_quantity, sum(total_price) as sold_amount, sum(profit) as profit')
+            ->selectRaw('item_id, sum(quantity) as sold_quantity, sum(pieces) as sold_pieces, sum(total_price) as sold_amount, sum(profit) as profit')
             ->groupBy('item_id')
             ->get();
     }

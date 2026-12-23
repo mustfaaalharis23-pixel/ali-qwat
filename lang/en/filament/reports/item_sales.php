@@ -10,6 +10,7 @@ return [
     'columns' => [
         'item' => 'Item',
         'quantity' => 'Sold quantity (dozens)',
+        'packets' => 'Packets',
         'amount' => 'Sales amount',
     ],
     'totals' => [

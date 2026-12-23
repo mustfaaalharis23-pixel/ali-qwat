@@ -30,6 +30,7 @@ use App\Models\SpecificDescription;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Reports\GoldenReport;
+use App\Reports\ItemDetailsReport;
 use App\Reports\ItemSalesReport;
 use App\Reports\PayoffsReport;
 use App\Reports\ProfitAndLossReport;
@@ -106,6 +107,7 @@ class NavigationController extends Controller
         ['report' => PayoffsReport::class, 'group' => 'reports', 'sort' => 204, 'icon' => 'o-banknotes'],
         ['report' => ItemSalesReport::class, 'group' => 'reports', 'sort' => 202, 'icon' => 'o-chart-bar'],
         ['report' => GoldenReport::class, 'group' => 'reports', 'sort' => 203, 'icon' => 'o-trophy'],
+        ['report' => ItemDetailsReport::class, 'group' => 'reports', 'sort' => 205, 'icon' => 'o-document-chart-bar'],
     ];
 
     /**

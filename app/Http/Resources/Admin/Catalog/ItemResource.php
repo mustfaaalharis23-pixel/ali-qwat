@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\Concerns\ListsRecords;
 use App\Models\Item;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 
@@ -72,6 +73,11 @@ class ItemResource extends JsonResource
             'has_powers' => $this->when($this->withQuantities, fn (): bool => $this->quantitiesByPower()->contains(fn (array $row): bool => $row['power'] !== null)),
             'quantities_by_power' => $this->when($this->withQuantities, fn (): array => $this->quantitiesByPower()->all()),
             'quantities_by_color' => $this->when($this->withQuantities, fn (): array => $this->quantitiesByColor()->all()),
+            'sales_by_type' => $this->when($this->withQuantities, fn (): array => array_map(
+                fn (array $sales): array => $canSeeTheCost ? $sales : Arr::except($sales, 'profit'),
+                $this->salesByType(),
+            )),
+            'stock' => $this->when($this->withQuantities, fn (): array => $this->stockBreakdown()),
             'created_at' => $this->created_at?->toIso8601String(),
             'deleted_at' => $this->deleted_at?->toIso8601String(),
             'can' => ListsRecords::abilitiesOf($this->resource, editableWhenDeleted: true),

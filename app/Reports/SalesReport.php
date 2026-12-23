@@ -3,11 +3,14 @@
 namespace App\Reports;
 
 use App\Enums\OrderPaymentType;
+use App\Enums\OrderSaleType;
 use App\Metrics\Currency;
 use App\Metrics\Period;
+use App\Models\Item;
 use App\Models\Order;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Gate;
 
 /**
  * The sales report: one row per day with sales, showing its cash sales, its postpaid sales, and their total,
@@ -63,6 +66,36 @@ class SalesReport extends Report
             })
             ->values()
             ->all();
+    }
+
+    /**
+     * What each sale type sold in the fetched period, shown under the table: the wholesale and the retail, each with its sales
+     * (the orders' total amounts, as the table counts them) and, for a user who may see the cost, the profit its orders kept.
+     * Nothing when the period sold nothing. Deleted orders are not counted.
+     *
+     * @return list<array{type: string, label: string, color: string, sales: float, profit?: float}>
+     */
+    public function bySaleType(): array
+    {
+        if ($this->fetchedRows() === []) {
+            return [];
+        }
+
+        $sales = $this->fetchedPeriod()->applyTo(Order::query(), 'date')
+            ->toBase()
+            ->selectRaw('sale_type, sum(total_amount) as sales, sum(profit) as profit')
+            ->groupBy('sale_type')
+            ->get()
+            ->keyBy('sale_type');
+        $seesCost = Gate::allows('viewCostPrice', Item::class);
+
+        return array_map(fn (OrderSaleType $type): array => [
+            'type' => $type->value,
+            'label' => $type->getLabel(),
+            'color' => $type->getColor(),
+            'sales' => (float) ($sales->get($type->value)->sales ?? 0),
+            ...($seesCost ? ['profit' => (float) ($sales->get($type->value)->profit ?? 0)] : []),
+        ], OrderSaleType::cases());
     }
 
     /**

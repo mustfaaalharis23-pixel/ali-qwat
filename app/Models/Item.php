@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Enums\InvoiceStatus;
+use App\Enums\OrderSaleType;
+use App\Metrics\Period;
 use Carbon\CarbonImmutable;
 use Database\Factories\ItemFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -839,6 +841,90 @@ class Item extends BaseModel
             ->where('item_id', $this->id)
             ->whereHas('order')
             ->sum('quantity');
+    }
+
+    /**
+     * What each sale type sold of this item, since the beginning or inside the period: the wholesale by the packet and the retail
+     * by the piece, each with its pieces, its dozens, its amount (the lines' total prices, as the item sales report counts them),
+     * the profit its lines froze, and the orders it was sold on. Deleted orders and deleted lines are not counted.
+     * This is the only definition of the sales of an item by sale type.
+     *
+     * @return array{wholesale: array{packets: ?float, pieces: int, dozens: float, amount: float, orders: int, profit: float}, retail: array{pieces: int, dozens: float, amount: float, orders: int, profit: float}}
+     */
+    public function salesByType(?Period $period = null): array
+    {
+        $query = OrderItem::query()
+            ->where('order_items.item_id', $this->id)
+            ->join('orders', 'orders.id', '=', 'order_items.order_id')
+            ->whereNull('orders.deleted_at');
+
+        $sales = ($period?->applyTo($query, 'orders.date') ?? $query)
+            ->toBase()
+            ->selectRaw('orders.sale_type, sum(order_items.pieces) as pieces, sum(order_items.total_price) as amount, sum(order_items.profit) as profit, count(distinct order_items.order_id) as orders')
+            ->groupBy('orders.sale_type')
+            ->get()
+            ->keyBy('sale_type');
+
+        $ofType = function (OrderSaleType $type) use ($sales): array {
+            $sale = $sales->get($type->value);
+            $pieces = (int) ($sale->pieces ?? 0);
+
+            return [
+                'pieces' => $pieces,
+                'dozens' => round($pieces / self::PIECES_IN_A_DOZEN, 2),
+                'amount' => (float) ($sale->amount ?? 0),
+                'orders' => (int) ($sale->orders ?? 0),
+                'profit' => (float) ($sale->profit ?? 0),
+            ];
+        };
+
+        $wholesale = $ofType(OrderSaleType::Wholesale);
+
+        return [
+            'wholesale' => ['packets' => $this->soldPackets($wholesale['pieces']), ...$wholesale],
+            'retail' => $ofType(OrderSaleType::Retail),
+        ];
+    }
+
+    /**
+     * Sold pieces in this item's packets: the pieces ÷ the pieces in its packet, so pieces sold by the piece count as part of a packet
+     * (72 pieces of a 20 pieces packet are 3.6 packets). Nothing for an item without a packet size.
+     */
+    public function soldPackets(float $pieces): ?float
+    {
+        $piecesPerPacket = (int) $this->pieces_per_packet;
+
+        return $piecesPerPacket > 0 ? round($pieces / $piecesPerPacket, 2) : null;
+    }
+
+    /**
+     * What is left of this item's packets now: its pieces, its whole packets, its loose pieces, and every opened packet with
+     * its power, its colors, and the pieces left in it. A wholesale sale takes whole packets only; the loose pieces sell by the piece.
+     *
+     * @return array{pieces: int, whole_packets: int, loose_pieces: int, open_packets: list<array{power: ?string, colors: list<?string>, pieces_left: int}>}
+     */
+    public function stockBreakdown(): array
+    {
+        $types = collect($this->packetTypesLeft(withLoosePieces: true));
+        $piecesPerPacket = (int) $this->pieces_per_packet;
+        $powers = LensPower::withTrashed()->whereIn('id', $types->pluck('lens_power_id')->filter())->pluck('value', 'id');
+        $wholePackets = (int) $types->sum('available_packets');
+        $loosePieces = (int) $types->sum('loose_pieces');
+
+        return [
+            'pieces' => $wholePackets * $piecesPerPacket + $loosePieces,
+            'whole_packets' => $wholePackets,
+            'loose_pieces' => $loosePieces,
+            'open_packets' => $types
+                ->filter(fn (array $type): bool => $type['loose_pieces'] >= 1)
+                ->map(fn (array $type): array => [
+                    'power' => $type['lens_power_id'] === null ? null : (string) $powers[$type['lens_power_id']],
+                    'colors' => array_column($type['colors'], 'name'),
+                    'pieces_left' => (int) $type['loose_pieces'],
+                ])
+                ->values()
+                ->all(),
+        ];
     }
 
     /**

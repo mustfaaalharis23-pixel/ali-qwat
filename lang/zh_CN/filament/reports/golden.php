@@ -18,6 +18,7 @@ return [
         'item' => '商品',
         'lists' => '所在榜单',
         'quantity' => '销售数量（打）',
+        'packets' => '包数',
         'amount' => '销售额',
         'sales_share' => '占销售额比例',
         'profit' => '利润',

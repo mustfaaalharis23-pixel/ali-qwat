@@ -18,6 +18,7 @@ return [
         'item' => 'Item',
         'lists' => 'In the lists',
         'quantity' => 'Sold quantity (dozens)',
+        'packets' => 'Packets',
         'amount' => 'Sales amount',
         'sales_share' => 'Share of the sales',
         'profit' => 'Profit',

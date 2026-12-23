@@ -10,6 +10,7 @@ return [
     'columns' => [
         'item' => '商品',
         'quantity' => '销售数量（打）',
+        'packets' => '包数',
         'amount' => '销售额',
     ],
     'totals' => [

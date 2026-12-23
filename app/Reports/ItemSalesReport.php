@@ -31,6 +31,7 @@ class ItemSalesReport extends Report
             $this->column('rank', '#'),
             $this->column('item', __('filament/reports/item_sales.columns.item')),
             $this->column('quantity', __('filament/reports/item_sales.columns.quantity')),
+            $this->column('packets', __('filament/reports/item_sales.columns.packets')),
             $this->column('amount', __('filament/reports/item_sales.columns.amount')),
         ];
     }
@@ -45,21 +46,22 @@ class ItemSalesReport extends Report
             ->whereNotNull('item_id')
             ->whereHas('order', fn (Builder $query): Builder => $period->applyTo($query, 'date'))
             ->toBase()
-            ->selectRaw('item_id, sum(quantity) as sold_quantity, sum(total_price) as sold_amount')
+            ->selectRaw('item_id, sum(quantity) as sold_quantity, sum(pieces) as sold_pieces, sum(total_price) as sold_amount')
             ->groupBy('item_id')
             ->orderByDesc($first)
             ->orderByDesc($second)
             ->orderBy('item_id')
             ->get();
 
-        $names = Item::withTrashed()->whereIn('id', $sales->pluck('item_id'))->pluck('name', 'id');
+        $items = Item::withTrashed()->whereIn('id', $sales->pluck('item_id'))->get(['id', 'name', 'pieces_per_packet'])->keyBy('id');
 
         return $sales
             ->values()
             ->map(fn (object $sale, int $index): array => [
                 'rank' => $index + 1,
-                'item' => $names[$sale->item_id],
+                'item' => $items[$sale->item_id]->name,
                 'quantity' => (float) $sale->sold_quantity,
+                'packets' => $items[$sale->item_id]->soldPackets((float) $sale->sold_pieces),
                 'amount' => (float) $sale->sold_amount,
             ])
             ->all();

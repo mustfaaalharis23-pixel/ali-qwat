@@ -60,6 +60,7 @@ class OrderController extends Controller
             filters: [
                 'customer_id' => fn (Builder $query, string $value) => $query->where('customer_id', (int) $value),
                 'payment_type' => fn (Builder $query, string $value) => $query->where('payment_type', $value),
+                'sale_type' => fn (Builder $query, string $value) => $query->where('sale_type', $value),
             ],
             defaultSort: ['column' => 'date', 'direction' => 'desc'],
         );

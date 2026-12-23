@@ -106,6 +106,7 @@ class ItemController extends Controller
             filters: [
                 'supplier_id' => fn (Builder $query, string $value): Builder => $query->where('supplier_id', (int) $value),
                 'item_category_id' => fn (Builder $query, string $value): Builder => $query->where('item_category_id', (int) $value),
+                'sale_type' => fn (Builder $query, string $value): Builder => $query->whereHas('orderItems', fn (Builder $lines): Builder => $lines->whereHas('order', fn (Builder $order): Builder => $order->where('sale_type', $value))),
             ],
             defaultSort: ['column' => 'id', 'direction' => 'desc'],
         );
