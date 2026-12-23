@@ -119,6 +119,11 @@ return [
             'active' => 'Active items',
             'inactive' => 'Inactive items',
         ],
+        'sale_type' => [
+            'label' => 'Sale type',
+            'wholesale' => 'Sold wholesale',
+            'retail' => 'Sold retail',
+        ],
     ],
 
     'actions' => [

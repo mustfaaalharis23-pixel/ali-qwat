@@ -49,6 +49,14 @@ export function OrdersPage() {
                             { value: 'postpaid', label: t('orders.payment_types.postpaid') },
                         ],
                     },
+                    {
+                        key: 'sale_type',
+                        label: field('sale_type'),
+                        options: [
+                            { value: 'wholesale', label: t('orders.sale_types.wholesale') },
+                            { value: 'retail', label: t('orders.sale_types.retail') },
+                        ],
+                    },
                 ]}
                 toolbar={(response) => (
                     <>

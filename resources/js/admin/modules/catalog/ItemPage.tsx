@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Box, Eye, FileText, Pencil, Palette } from 'lucide-react';
+import { Box, ChartPie, Eye, FileChartColumn, FileText, Layers, Pencil, Palette } from 'lucide-react';
 import { api } from '../../lib/api';
-import { cn, number } from '../../lib/format';
+import { cn, money, number } from '../../lib/format';
 import { useT } from '../../lib/i18n';
 import { Badge, ButtonLink, Card, CardBody, CardHeader, DescriptionList, PageSpinner, Tabs } from '../../components/ui';
 import { MetricView, type MetricPayload } from '../../components/MetricCard';
@@ -12,6 +12,7 @@ import { QueryError } from '../../pages/NotFound';
 import { BatchesTable } from './BatchesPage';
 import { ItemThumb, type ItemRow } from './ItemsPage';
 import { AuditsPanel, useCanViewAudits } from '../system/AuditsPanel';
+import { itemReportUrl, SalesByTypePanels, StockModal, type SalesByType, type StockBreakdown } from './ItemSales';
 
 const PIECES_IN_A_DOZEN = 12;
 
@@ -36,6 +37,8 @@ interface ItemDetails extends ItemRow {
     has_powers: boolean;
     quantities_by_power: PowerRow[];
     quantities_by_color: ColorRow[];
+    sales_by_type: SalesByType;
+    stock: StockBreakdown;
 }
 
 /** A small table inside a card, for the quantities by power and by color. */
@@ -77,6 +80,7 @@ export function ItemPage() {
     const { data, error } = useQuery({ queryKey: ['record', 'items', id], queryFn: () => api.get<{ data: ItemDetails; can: { view_cost_price: boolean } }>(`/items/${id}`) });
     const { data: metrics } = useQuery({ queryKey: ['metric', 'item', id], queryFn: () => api.get<{ data: MetricPayload[] }>(`/items/${id}/metrics`) });
     const canViewAudits = useCanViewAudits('item', id);
+    const [showStock, setShowStock] = useState(false);
 
     if (error) return <QueryError error={error} />;
     if (!data) return <PageSpinner />;
@@ -112,19 +116,37 @@ export function ItemPage() {
                     </>
                 }
                 actions={
-                    item.can.update && (
-                        <ButtonLink to={`/items/${item.id}/edit`} icon={<Pencil className="size-4" />}>
-                            {t('admin.actions.edit')}
+                    <>
+                        <ButtonLink to={itemReportUrl(item.id)} icon={<FileChartColumn className="size-4" />}>
+                            {t('admin/catalog.sales.item_report')}
                         </ButtonLink>
-                    )
+                        {item.can.update && (
+                            <ButtonLink to={`/items/${item.id}/edit`} icon={<Pencil className="size-4" />}>
+                                {t('admin.actions.edit')}
+                            </ButtonLink>
+                        )}
+                    </>
                 }
             />
 
             <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
                 {(metrics?.data ?? Array.from({ length: canSeeTheCost ? 8 : 3 }).map(() => undefined)).map((metric, index) => (
-                    <MetricView key={metric?.key ?? index} metric={metric} tone={metric?.key === 'profit_margin' && (metric.value.raw ?? 0) < 0 ? 'danger' : undefined} />
+                    <MetricView
+                        key={metric?.key ?? index}
+                        metric={metric}
+                        tone={metric?.key === 'profit_margin' && (metric.value.raw ?? 0) < 0 ? 'danger' : undefined}
+                        action={
+                            metric?.key === 'available_quantity' && (
+                                <button type="button" onClick={() => setShowStock(true)} className="flex items-center gap-1 rounded-md px-1.5 py-1 text-[12px] font-medium text-accent transition-colors hover:bg-accent-soft">
+                                    <Layers className="size-3.5" />
+                                    {t('admin/catalog.sales.details')}
+                                </button>
+                            )
+                        }
+                    />
                 ))}
             </div>
+            <StockModal open={showStock} onClose={() => setShowStock(false)} itemId={item.id} stock={item.stock} packetSize={item.pieces_per_packet} />
 
             <Tabs
                 className="mb-4"
@@ -193,6 +215,24 @@ export function ItemPage() {
                                 />
                             </div>
                         </CardBody>
+                    </Card>
+
+                    <Card>
+                        <CardHeader
+                            icon={<ChartPie className="size-4.5" />}
+                            title={t('admin/catalog.sales.by_type_title')}
+                            description={t('admin/catalog.sales.since_beginning')}
+                            actions={
+                                <ButtonLink to={itemReportUrl(item.id)} size="sm" icon={<FileChartColumn className="size-4" />}>
+                                    {t('admin/catalog.sales.full_report')}
+                                </ButtonLink>
+                            }
+                        />
+                        <SalesByTypePanels
+                            sales={item.sales_by_type}
+                            wholesaleHint={t('admin/catalog.sales.wholesale_hint', { price: money(item.sale_price) })}
+                            retailHint={t('admin/catalog.sales.retail_hint', { price: money(item.retail_piece_price) })}
+                        />
                     </Card>
 
                     {item.has_powers && (

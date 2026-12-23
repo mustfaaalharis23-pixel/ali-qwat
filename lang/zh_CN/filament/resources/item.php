@@ -119,6 +119,11 @@ return [
             'active' => '启用中的商品',
             'inactive' => '已停用的商品',
         ],
+        'sale_type' => [
+            'label' => '销售类型',
+            'wholesale' => '有批发销售',
+            'retail' => '有零售销售',
+        ],
     ],
 
     'actions' => [

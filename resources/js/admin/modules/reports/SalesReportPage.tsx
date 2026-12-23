@@ -1,6 +1,7 @@
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { number } from '../../lib/format';
+import { money, number } from '../../lib/format';
 import { useI18n, useT } from '../../lib/i18n';
+import { Badge, toneOf } from '../../components/ui';
 import { PageHeader } from '../../components/PageHeader';
 import { QueryError } from '../../pages/NotFound';
 import { columnLabel, PeriodBar, ReportTable, TotalCards, useReport, useReportParams, type ReportPayload } from './shared';
@@ -10,6 +11,51 @@ interface SalesRow {
     cash: number;
     postpaid: number;
     total: number;
+}
+
+/** What one sale type sold in the period, with the profit its orders kept when the user may see the cost. */
+interface SaleTypeSales {
+    type: string;
+    label: string;
+    color: string;
+    sales: number;
+    profit?: number;
+}
+
+interface SalesPayload extends ReportPayload<SalesRow> {
+    by_sale_type: SaleTypeSales[];
+}
+
+/** Under the table: the wholesale and the retail of the period side by side, so what each one brings is read at a glance. */
+function SaleTypeCards({ types }: { types: SaleTypeSales[] }) {
+    const t = useT();
+    if (types.length === 0) return null;
+    return (
+        <div className="mt-4">
+            <p className="mb-2 text-[13px] font-medium text-muted">{t('admin/reports.by_sale_type.title')}</p>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {types.map((type) => (
+                    <div key={type.type} className="card flex flex-col gap-3 p-5">
+                        <Badge tone={toneOf(type.color)} className="self-start">
+                            {type.label}
+                        </Badge>
+                        <div className="flex flex-wrap items-end justify-between gap-4">
+                            <div>
+                                <p className="text-xs text-muted">{t('admin/reports.by_sale_type.sales')}</p>
+                                <p className="mt-0.5 text-2xl font-semibold tabular-nums">{money(type.sales)}</p>
+                            </div>
+                            {type.profit !== undefined && (
+                                <div className="text-end">
+                                    <p className="text-xs text-muted">{t('admin/reports.by_sale_type.profit')}</p>
+                                    <p className="mt-0.5 text-lg font-semibold text-success tabular-nums">{money(type.profit)}</p>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
 }
 
 /** The sales of each day, cash and postpaid stacked, so the shape of the period is seen before its numbers. */
@@ -70,7 +116,7 @@ export function SalesReportPage() {
     const t = useT();
     const { params, update } = useReportParams();
     const query = { from: params.get('from'), to: params.get('to') };
-    const { data, error, isFetching } = useReport<ReportPayload<SalesRow>>('sales', query);
+    const { data, error, isFetching } = useReport<SalesPayload>('sales', query);
 
     if (error) return <QueryError error={error} />;
 
@@ -116,6 +162,7 @@ export function SalesReportPage() {
                 ]}
             />
             {data && <TotalCards totals={data.totals} className="mt-4 xl:grid-cols-3" />}
+            {data && <SaleTypeCards types={data.by_sale_type ?? []} />}
         </>
     );
 }

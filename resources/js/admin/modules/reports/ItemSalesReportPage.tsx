@@ -9,6 +9,7 @@ interface ItemSalesRow {
     rank: number;
     item: string;
     quantity: number;
+    packets: number | null;
     amount: number;
 }
 
@@ -67,6 +68,13 @@ export function ItemSalesReportPage() {
                         numeric: true,
                         className: sorted('quantity'),
                         render: (row) => number(row.quantity),
+                    },
+                    {
+                        name: 'packets',
+                        label: columnLabel(data, 'packets', t('filament/reports/item_sales.columns.packets')),
+                        numeric: true,
+                        className: 'text-muted',
+                        render: (row) => number(row.packets),
                     },
                     {
                         name: 'amount',

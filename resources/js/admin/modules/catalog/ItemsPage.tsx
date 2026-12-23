@@ -134,6 +134,14 @@ export function ItemsPage() {
                             { value: 'inactive', label: t('filament/resources/item.filters.status.inactive') },
                         ],
                     },
+                    {
+                        key: 'sale_type',
+                        label: t('filament/resources/item.filters.sale_type.label'),
+                        options: [
+                            { value: 'wholesale', label: t('filament/resources/item.filters.sale_type.wholesale') },
+                            { value: 'retail', label: t('filament/resources/item.filters.sale_type.retail') },
+                        ],
+                    },
                 ]}
                 toolbar={() => {
                     return (

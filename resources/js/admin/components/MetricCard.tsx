@@ -45,7 +45,7 @@ export function InfoButton({ title, explanation, example }: { title: ReactNode; 
 }
 
 /** A number card as the server describes it, with its range list when it offers more than one. */
-export function MetricView({ metric, onRange, onSources, loading, className, tone, icon }: { metric?: MetricPayload; onRange?: (range: string) => void; onSources?: () => void; loading?: boolean; className?: string; tone?: 'danger' | 'success'; icon?: ReactNode }) {
+export function MetricView({ metric, onRange, onSources, loading, className, tone, icon, action }: { metric?: MetricPayload; onRange?: (range: string) => void; onSources?: () => void; loading?: boolean; className?: string; tone?: 'danger' | 'success'; icon?: ReactNode; action?: ReactNode }) {
     const t = useT();
     const isMoney = Boolean(metric?.value.currency);
     const raw = metric?.value.raw;
@@ -92,6 +92,7 @@ export function MetricView({ metric, onRange, onSources, loading, className, ton
                         {t('metrics.sources.open')}
                     </button>
                 )}
+                {metric && action}
             </div>
         </div>
     );

@@ -12,6 +12,7 @@ interface GoldenRow {
     item: string;
     lists: string;
     quantity: number;
+    packets: number | null;
     amount: number;
     sales_share: number;
     profit: number;
@@ -116,6 +117,13 @@ export function GoldenReportPage() {
                         label: columnLabel(data, 'quantity', t('filament/reports/golden.columns.quantity')),
                         numeric: true,
                         render: (row) => number(row.quantity),
+                    },
+                    {
+                        name: 'packets',
+                        label: columnLabel(data, 'packets', t('filament/reports/golden.columns.packets')),
+                        numeric: true,
+                        className: 'text-muted',
+                        render: (row) => number(row.packets),
                     },
                     {
                         name: 'amount',
