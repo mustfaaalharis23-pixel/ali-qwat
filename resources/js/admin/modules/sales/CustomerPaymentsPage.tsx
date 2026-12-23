@@ -155,6 +155,12 @@ function PaymentsTab() {
                                     {number(payment.amount)}
                                 </Badge>
                                 {payment.is_down_payment && <p className="mt-0.5 text-xs text-muted">{field('is_down_payment')}</p>}
+                                {payment.held_by && !payment.deleted_at && (
+                                    <p className="mt-0.5 flex items-center gap-1 text-xs text-warning-ink">
+                                        <Clock className="size-3" />
+                                        {t('filament/resources/customer_payment.money.held_on', { name: payment.held_by })}
+                                    </p>
+                                )}
                             </div>
                         ),
                     },
@@ -206,6 +212,17 @@ function PaymentDetails({ id, onClose }: { id: number; onClose: () => void }) {
                             { label: field('amount'), value: <span className="font-semibold tabular-nums">{money(payment.amount)}</span> },
                             { label: field('date'), value: <span className="tabular-nums">{date(payment.date)}</span> },
                             { label: field('user_id'), value: payment.user ?? '—' },
+                            {
+                                label: field('held_by'),
+                                value: payment.held_by ? (
+                                    <Badge tone="warning" icon={<Clock className="size-3" />}>
+                                        {t('filament/resources/customer_payment.money.held_on', { name: payment.held_by })}
+                                    </Badge>
+                                ) : (
+                                    <Badge tone="success">{t('filament/resources/customer_payment.money.at_accountant')}</Badge>
+                                ),
+                                hidden: Boolean(payment.deleted_at),
+                            },
                             { label: field('invoice_id'), value: payment.invoice ? <Link to={`/general-invoices/${payment.invoice.id}`} className="hover:text-accent" onClick={onClose}>{payment.invoice.name ?? `#${payment.invoice.id}`}</Link> : '—' },
                             { label: field('notes'), value: payment.notes ?? '—' },
                         ]}

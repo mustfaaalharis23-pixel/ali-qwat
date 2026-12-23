@@ -19,6 +19,7 @@ return [
         'order_date' => '订单日期',
         'order_total' => '订单合计',
         'allocation_amount' => '该订单还款额',
+        'held_by' => '款项状态',
     ],
 
     'sections' => [
@@ -33,5 +34,10 @@ return [
     'filters' => [
         'from' => '从',
         'until' => '至',
+    ],
+
+    'money' => [
+        'held_on' => ':name 持有',
+        'at_accountant' => '在会计处',
     ],
 ];

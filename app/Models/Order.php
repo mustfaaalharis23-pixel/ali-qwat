@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Number;
 use Illuminate\Validation\ValidationException;
 
@@ -78,20 +79,56 @@ class Order extends BaseModel
      */
     public static function sales(OrderPaymentType $paymentType, Period $period, ?User $cashier = null): float
     {
+        return (float) static::salesQuery($paymentType, $period, $cashier)->sum('total_amount');
+    }
+
+    /**
+     * The orders whose total amounts sales() adds up.
+     *
+     * @return Builder<self>
+     */
+    private static function salesQuery(OrderPaymentType $paymentType, Period $period, ?User $cashier = null): Builder
+    {
         $query = static::query()
             ->where('payment_type', $paymentType)
             ->when($cashier, fn (Builder $query): Builder => $query->where('cashier_id', $cashier->id));
 
-        return (float) $period->applyTo($query, 'date')->sum('total_amount');
+        return $period->applyTo($query, 'date');
     }
 
     /**
      * The balance of the box of the payment type inside the period: its sales minus the money withdrawn from it,
-     * only of the given cashier when one is given. This is the only definition of the balance of a box.
+     * only of the given cashier when one is given. A held payment has left the postpaid box with the debt it paid, though no
+     * invoice withdrew it yet, so the postpaid box always equals what the customers owe; the money is in the held payments box
+     * until its transfer withdraws it. This is the only definition of the balance of a box.
      */
     public static function boxBalance(OrderPaymentType $paymentType, Period $period, ?User $cashier = null): float
     {
+        if ($paymentType === OrderPaymentType::Postpaid) {
+            return static::postpaidBoxes($period, $cashier)['box'];
+        }
+
         return round(static::sales($paymentType, $period, $cashier) - InvoiceItem::withdrawn($paymentType, $period, $cashier), 2);
+    }
+
+    /**
+     * The postpaid box with the held payments box beside it: the postpaid sales and the held payments are read in one query,
+     * and the money withdrawn from the postpaid in another, so the company value reads both boxes as cheaply as the postpaid box alone.
+     *
+     * @return array{box: float, held: float}
+     */
+    public static function postpaidBoxes(Period $period, ?User $cashier = null): array
+    {
+        $sums = DB::query()
+            ->selectSub(static::salesQuery(OrderPaymentType::Postpaid, $period, $cashier)->selectRaw('coalesce(sum(total_amount), 0)'), 'sales')
+            ->selectSub(CustomerPayment::heldInside($period, $cashier)->selectRaw('coalesce(sum(amount), 0)'), 'held')
+            ->first();
+        $held = round((float) $sums->held, 2);
+
+        return [
+            'box' => round((float) $sums->sales - InvoiceItem::withdrawn(OrderPaymentType::Postpaid, $period, $cashier) - $held, 2),
+            'held' => $held,
+        ];
     }
 
     /**

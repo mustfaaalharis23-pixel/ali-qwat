@@ -64,6 +64,7 @@ return [
         'yuan_box' => 'صندوق اليوان (بكلفته)',
         'cash_sales_box' => 'صندوق مبيعات الكاش',
         'postpaid_sales_box' => 'صندوق مبيعات الآجل',
+        'held_payments_box' => 'تسديدات معلقة',
         'total' => 'قيمة الشركة',
     ],
 

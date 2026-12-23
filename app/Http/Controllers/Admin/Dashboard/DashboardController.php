@@ -18,6 +18,7 @@ use App\Lenses\Lens;
 use App\Metrics\Cards\AccountantBalanceMetric;
 use App\Metrics\Cards\CashSalesBoxMetric;
 use App\Metrics\Cards\GeneralExpensesMetric;
+use App\Metrics\Cards\HeldPaymentsBoxMetric;
 use App\Metrics\Cards\InvoiceCountMetric;
 use App\Metrics\Cards\PostpaidSalesBoxMetric;
 use App\Metrics\Cards\PurchaseExpensesMetric;
@@ -54,6 +55,7 @@ class DashboardController extends Controller
         'accountant_balance' => AccountantBalanceMetric::class,
         'cash_sales_box' => CashSalesBoxMetric::class,
         'postpaid_sales_box' => PostpaidSalesBoxMetric::class,
+        'held_payments_box' => HeldPaymentsBoxMetric::class,
         'general_expenses' => GeneralExpensesMetric::class,
         'purchase_expenses' => PurchaseExpensesMetric::class,
         'revenues' => RevenuesMetric::class,
@@ -190,6 +192,7 @@ class DashboardController extends Controller
                 ->map(function (User $cashier) use ($transfer): array {
                     $dinars = $transfer->dinarsOn($cashier);
                     $money = $transfer->moneyOn($cashier);
+                    $dollars = $transfer->dollarsOn($cashier);
 
                     return [
                         'id' => $cashier->id,
@@ -198,6 +201,8 @@ class DashboardController extends Controller
                         'dinars_text' => FormattedValue::of($dinars, Currency::IraqiDinar)->number.' '.Currency::IraqiDinar->symbol(),
                         'money' => $money,
                         'money_text' => FormattedValue::of($money, Currency::UsDollar)->number,
+                        'dollars' => $dollars,
+                        ...$transfer->heldBreakdownOf($cashier),
                     ];
                 })
                 ->all(),
@@ -205,26 +210,35 @@ class DashboardController extends Controller
     }
 
     /**
-     * Moves all the dinars on a cashier to the accountant's box as the dollars they were changed into. The rules are TransferCashierMoney's.
+     * Moves all the money on a cashier to the accountant's box: the dinars as the dollars they were changed into, which are typed
+     * only when dinars are on them, and the held dollars of the payments as they are. The rules are TransferCashierMoney's.
      */
     public function transfer(Request $request): JsonResponse
     {
         Gate::authorize('transferCashierMoney', FinancialDashboard::class);
 
-        $data = $request->validate(
-            ['cashier_id' => ['required', 'integer'], 'dollars' => ['required', 'numeric', 'gt:0']],
-            attributes: ['dollars' => __('metrics.cashier_money_transfer.dollars')],
-        );
-        $cashier = User::query()->findOrFail($data['cashier_id']);
+        $cashier = User::query()->findOrFail($request->validate(['cashier_id' => ['required', 'integer']])['cashier_id']);
         $transfer = new TransferCashierMoney;
         $dinars = $transfer->dinarsOn($cashier);
+        $dollars = $transfer->dollarsOn($cashier);
 
-        $invoice = $transfer->handle($request->user(), $cashier, (float) $data['dollars'], today());
+        $data = $request->validate(
+            ['dollars' => [$dinars > 0 ? 'required' : 'nullable', 'numeric', 'gt:0']],
+            attributes: ['dollars' => __('metrics.cashier_money_transfer.dollars')],
+        );
+
+        $invoice = $transfer->handle($request->user(), $cashier, isset($data['dollars']) ? (float) $data['dollars'] : null, today());
+        $amount = fn (float $value, Currency $currency): string => FormattedValue::of($value, $currency)->number.' '.$currency->symbol();
 
         return response()->json([
-            'message' => __('metrics.cashier_money_transfer.transferred', [
-                'dinars' => FormattedValue::of($dinars, Currency::IraqiDinar)->number.' '.Currency::IraqiDinar->symbol(),
-                'dollars' => FormattedValue::of((float) $invoice->fresh()->amount, Currency::UsDollar)->number.' '.Currency::UsDollar->symbol(),
+            'message' => __('metrics.cashier_money_transfer.'.match (true) {
+                $dinars > 0 && $dollars > 0 => 'transferred_both',
+                $dinars > 0 => 'transferred',
+                default => 'transferred_payments',
+            }, [
+                'dinars' => $amount($dinars, Currency::IraqiDinar),
+                'dollars' => $amount((float) $invoice->fresh()->amount, Currency::UsDollar),
+                'payments' => $amount($dollars, Currency::UsDollar),
                 'cashier' => $cashier->name,
             ]),
         ]);

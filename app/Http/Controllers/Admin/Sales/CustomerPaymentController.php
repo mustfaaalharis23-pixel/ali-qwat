@@ -55,7 +55,7 @@ class CustomerPaymentController extends Controller
         $this->mergeTopLevelFilters($request, ['customer_id', 'from', 'until']);
 
         $payments = $this->listRecords(
-            CustomerPayment::query()->with(['customer' => fn ($query) => $query->withTrashed(), 'user']),
+            CustomerPayment::query()->with(['customer' => fn ($query) => $query->withTrashed(), 'user', 'holder', 'transferInvoice']),
             $request,
             searchable: ['id', fn (Builder $query, string $search) => $query->orWhereHas('customer', fn (Builder $customer) => $customer->withTrashed()->whereLike('name', "%{$search}%", caseSensitive: false))],
             sortable: ['id' => 'id', 'date' => 'date', 'amount' => 'amount'],
@@ -78,7 +78,7 @@ class CustomerPaymentController extends Controller
     public function show(int $payment): CustomerPaymentResource
     {
         $record = CustomerPayment::withTrashed()
-            ->with(['customer' => fn ($query) => $query->withTrashed(), 'user', 'invoice', 'allocations.order' => fn ($query) => $query->withTrashed()])
+            ->with(['customer' => fn ($query) => $query->withTrashed(), 'user', 'holder', 'transferInvoice', 'invoice', 'allocations.order' => fn ($query) => $query->withTrashed()])
             ->findOrFail($payment);
         Gate::authorize('view', $record);
 
@@ -86,7 +86,8 @@ class CustomerPaymentController extends Controller
     }
 
     /**
-     * Deletes a payment: its orders get their remaining back and its withdrawal invoice is deleted (the payment does it).
+     * Deletes a payment: its orders get their remaining back and the money held for it goes, or, for a payment recorded before the money
+     * was held, its withdrawal invoice is deleted (the payment does it). A payment whose money was transferred is refused.
      */
     public function destroy(int $payment): JsonResponse
     {

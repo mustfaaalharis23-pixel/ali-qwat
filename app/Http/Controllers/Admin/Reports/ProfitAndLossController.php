@@ -162,6 +162,7 @@ class ProfitAndLossController extends Controller
                 ['key' => 'yuan_box', 'amount' => $value->yuanBox],
                 ['key' => 'cash_sales_box', 'amount' => $value->cashSalesBox],
                 ['key' => 'postpaid_sales_box', 'amount' => $value->postpaidSalesBox],
+                ['key' => 'held_payments_box', 'amount' => $value->heldPaymentsBox],
             ],
             'total' => $value->total(),
         ];

@@ -21,6 +21,8 @@ return [
         'transfer' => 'Transfer',
         'confirm_heading' => 'Confirm the transfer',
         'confirm_description' => 'All the dinars on them move to the accountant\'s box in dollars, at the rate you typed.',
+        'confirm_description_both' => 'Everything on them moves to the accountant\'s box: the dinars in dollars at the rate you typed, and the payments\' dollars as they are.',
+        'confirm_description_payments' => 'The payments\' dollars on them move to the accountant\'s box as they are.',
         'description' => 'Description',
         'amount' => 'Dinars on the cashier',
         'transferred' => ':dinars were transferred from :cashier to the accountant\'s box as :dollars.',
@@ -36,6 +38,14 @@ return [
         'rate_out_of_market' => 'The rate must be between 100 and 300',
         'to_accountant' => 'To the accountant',
         'nothing_on' => 'Holds no money.',
+        'held_dollars' => 'Payments dollars',
+        'payments_line' => 'Payments (:count)',
+        'down_payments_line' => 'Down payments (:count)',
+        'dollars_as_they_are' => 'The dollars move as they are, with no exchange',
+        'dinars_in_dollars' => 'Dinars in dollars',
+        'holder' => 'Who holds the money',
+        'transferred_payments' => ':payments were transferred from :cashier to the accountant\'s box.',
+        'transferred_both' => ':dinars and :payments of payments were transferred from :cashier to the accountant\'s box as :dollars.',
     ],
 
     'yuan_box' => [
@@ -91,6 +101,7 @@ return [
         'cashier_money_transfer' => 'Cashier money transfer',
         'cash_sales_box' => 'Cash sales box',
         'postpaid_sales_box' => 'Postpaid sales box',
+        'held_payments_box' => 'Held payments',
         'accountant_balance' => 'Accountant\'s box',
         'general_expenses' => 'General expenses',
         'purchase_expenses' => 'Purchase expenses',
@@ -117,11 +128,15 @@ return [
             'example' => 'Cashier A sold 800 $ in cash and cashier B sold 500 $, and 900 $ of cash was transferred. Cash sales box = 1,300 − 900 = 400 $.',
         ],
         'postpaid_sales_box' => [
-            'explanation' => 'The money in the postpaid sales box now that is not transferred to the accountant\'s box yet: all the postpaid sales from the orders, minus everything transferred from the postpaid. An order counts with its final amount after any discount. Deleted orders and invoices are not counted. It is the balance as of today, so it has no range.',
-            'example' => 'Postpaid orders were sold for 1,200 $, and 700 $ of postpaid was transferred. Postpaid sales box = 1,200 − 700 = 500 $.',
+            'explanation' => 'What the customers still owe of the postpaid sales: all the postpaid sales from the orders, minus everything transferred from the postpaid and the payments still held on the ones who took them, so it always equals the customers\' debts. An order counts with its final amount after any discount. Deleted orders and invoices are not counted. It is the balance as of today, so it has no range.',
+            'example' => 'Postpaid orders were sold for 1,200 $, 700 $ of postpaid was transferred, and a customer paid 100 $ still held on the cashier. Postpaid sales box = 1,200 − 700 − 100 = 400 $.',
+        ],
+        'held_payments_box' => [
+            'explanation' => 'The money the customers paid (payments and down payments) that is still with the one who took it and not transferred to the accountant\'s box yet. Every payment is held on the user who recorded it, and leaves here when it is transferred from the cashier money transfer card. Payments recorded before this way are not counted, since they already reached the accountant, and neither are deleted payments. It is the balance as of today, so it has no range.',
+            'example' => 'Cashier A recorded a 400 $ payment and a 300 $ down payment, and cashier B transferred their 200 $ payment. Held payments = 400 + 300 = 700 $.',
         ],
         'cashier_money_transfer' => [
-            'explanation' => 'The list shows every cashier, and anyone else who holds dinars from a cash sale, with the dinars on them that were not transferred yet: their cash sales, each order at its own exchange rate, minus everything transferred from them. Choose a cashier and type the rate the dinars were changed at; the system works out the dollars that reach the accountant and the exchange difference before the transfer. The transfer moves all the dinars; part of them cannot be moved. It creates an input invoice with a cash transfer line of what the sales were worth on the sale day and, when there is one, an exchange difference line of the difference (negative for a loss), so nothing is left on the cashier and the accountant\'s box grows by the dollars received. Postpaid sales are not counted here, and neither are deleted orders and invoices.',
+            'explanation' => 'The list shows every cashier, and anyone else who holds dinars from a cash sale or dollars of a payment, with the dinars on them that were not transferred yet: their cash sales, each order at its own exchange rate, minus everything transferred from them. Choose a cashier and type the rate the dinars were changed at; the system works out the dollars that reach the accountant and the exchange difference before the transfer. The transfer moves all the dinars; part of them cannot be moved. It creates an input invoice with a cash transfer line of what the sales were worth on the sale day and, when there is one, an exchange difference line of the difference (negative for a loss), so nothing is left on the cashier and the accountant\'s box grows by the dollars received. The dollars held on each of them, of the payments and down payments they took, show too and move in the same transfer as they are, with no exchange, on a postpaid transfer line; someone holding only dollars is transferred without typing a rate. Deleted orders, invoices, and payments are not counted.',
             'example' => 'Cashier A sold 100 $ in cash at 170, so they hold 170,000 dinars. They were changed into 103.03 $: a transfer line of 100 $ and an exchange difference line of 3.03 $, and the accountant\'s box grows by 103.03 $.',
         ],
         'accountant_balance' => [

@@ -19,12 +19,30 @@ interface Cashiers {
     can_transfer: boolean;
     /** The rate of the last sale, which the rate field starts at. */
     rate: number;
-    cashiers: { id: number; name: string; dinars: number; dinars_text: string; money: number; money_text: string }[];
+    cashiers: {
+        id: number;
+        name: string;
+        dinars: number;
+        dinars_text: string;
+        money: number;
+        money_text: string;
+        /** The dollars of the customer payments held on them, which move as they are. */
+        dollars: number;
+        payments: HeldMoney;
+        down_payments: HeldMoney;
+    }[];
+}
+
+interface HeldMoney {
+    amount: number;
+    count: number;
 }
 
 /**
- * The transfer of the money on a cashier: choose who, type the rate the dinars were changed at (as the market writes it, 170 for
- * 100 $ = 170,000), and see at once what reaches the accountant in dollars and the exchange difference, before transferring.
+ * The transfer of the money on a cashier, or on anyone holding the dollars of the customer payments they took: choose who,
+ * type the rate the dinars were changed at (as the market writes it, 170 for 100 $ = 170,000), and see at once what reaches
+ * the accountant in dollars and the exchange difference, before transferring. The held dollars move in the same transfer as
+ * they are, so someone holding only dollars is transferred without a rate.
  */
 function CashierTransferCard() {
     const t = useT();
@@ -33,7 +51,7 @@ function CashierTransferCard() {
     const [confirming, setConfirming] = useState(false);
     const [rate, setRate] = useState('');
     const { data } = useQuery({ queryKey: ['dashboard', 'cashiers'], queryFn: () => api.get<Cashiers>('/dashboard/cashiers') });
-    const transfer = useSave((body: { cashier_id: number; dollars: number }) => api.post<{ message: string }>('/dashboard/cashiers/transfer', body), {
+    const transfer = useSave((body: { cashier_id: number; dollars?: number }) => api.post<{ message: string }>('/dashboard/cashiers/transfer', body), {
         invalidate: ['dashboard', 'metric'],
         onSuccess: (result) => {
             setConfirming(false);
@@ -49,6 +67,13 @@ function CashierTransferCard() {
     const difference = cashier && received !== null ? Math.round((received - cashier.money) * 100) / 100 : null;
     const differenceTone = difference === null || difference === 0 ? 'text-muted' : difference > 0 ? 'text-success' : 'text-danger';
     const signed = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${money(Math.abs(value))}`;
+    const hasDinars = Boolean(cashier && cashier.dinars > 0);
+    const hasDollars = Boolean(cashier && cashier.dollars > 0);
+    const total = cashier ? (hasDinars ? (received === null ? null : Math.round((received + cashier.dollars) * 100) / 100) : cashier.dollars) : null;
+    const ready = hasDinars ? received !== null && received > 0 : hasDollars;
+    const holderLabel = (item: Cashiers['cashiers'][number]) =>
+        [item.name, item.dinars > 0 || item.dollars <= 0 ? item.dinars_text : null, item.dollars > 0 ? `${number(item.dollars)} $` : null].filter(Boolean).join(' — ');
+    const heldLines = cashier ? ([['payments_line', cashier.payments], ['down_payments_line', cashier.down_payments]] as const).filter(([, held]) => held.count > 0) : [];
 
     return (
         <div className="card flex flex-col gap-3 p-4.5 md:col-span-1 xl:col-span-2">
@@ -62,13 +87,13 @@ function CashierTransferCard() {
                     setCashierId(event.target.value);
                     if (rate === '' && data) setRate(String(data.rate));
                 }}
-                options={(data?.cashiers ?? []).map((item) => ({ value: item.id, label: `${item.name} — ${item.dinars_text}` }))}
-                placeholder={key('cashier')}
+                options={(data?.cashiers ?? []).map((item) => ({ value: item.id, label: holderLabel(item) }))}
+                placeholder={key('holder')}
             />
 
-            {cashier && cashier.dinars <= 0 && <p className="text-sm text-muted">{key('nothing_on')}</p>}
+            {cashier && !hasDinars && !hasDollars && <p className="text-sm text-muted">{key('nothing_on')}</p>}
 
-            {cashier && cashier.dinars > 0 && (
+            {cashier && hasDinars && (
                 <>
                     <div className="flex items-center justify-between gap-3 rounded-xl bg-info-soft/60 px-3 py-2.5">
                         <div className="min-w-0">
@@ -87,9 +112,9 @@ function CashierTransferCard() {
                             <p className="text-[11px] text-muted">{key('amount')}</p>
                             <p className="mt-1 text-sm font-semibold tabular-nums">{cashier.dinars_text}</p>
                         </div>
-                        <div className="rounded-xl bg-accent-soft px-2 py-2.5">
-                            <p className="text-[11px] text-muted">{key('to_accountant')}</p>
-                            <p className="mt-1 text-sm font-bold text-accent tabular-nums">{received === null ? '—' : money(received)}</p>
+                        <div className={cn('rounded-xl px-2 py-2.5', hasDollars ? 'bg-subtle' : 'bg-accent-soft')}>
+                            <p className="text-[11px] text-muted">{key(hasDollars ? 'dinars_in_dollars' : 'to_accountant')}</p>
+                            <p className={cn('mt-1 text-sm tabular-nums', hasDollars ? 'font-semibold' : 'font-bold text-accent')}>{received === null ? '—' : money(received)}</p>
                         </div>
                         <div className="rounded-xl bg-subtle px-2 py-2.5">
                             <p className="text-[11px] text-muted">{key('difference')}</p>
@@ -97,32 +122,64 @@ function CashierTransferCard() {
                         </div>
                     </div>
 
-                    {data?.can_transfer && (
-                        <Button variant="primary" icon={<ArrowLeftRight className="size-4" />} disabled={received === null || received <= 0} onClick={() => setConfirming(true)}>
-                            {key('transfer')}
-                        </Button>
-                    )}
                 </>
+            )}
+
+            {cashier && hasDollars && (
+                <div className="rounded-xl bg-subtle px-3 py-2.5">
+                    <div className="flex items-center justify-between gap-3">
+                        <p className="text-[13px] font-medium">{key('held_dollars')}</p>
+                        <p className={cn('text-sm tabular-nums', hasDinars ? 'font-semibold' : 'font-bold text-accent')}>{money(cashier.dollars)}</p>
+                    </div>
+                    <div className="mt-1.5 flex flex-col gap-1">
+                        {heldLines.map(([name, held]) => (
+                            <div key={name} className="flex items-center justify-between gap-3 text-xs text-muted">
+                                <span>{key(name, { count: number(held.count) })}</span>
+                                <span className="tabular-nums">{money(held.amount)}</span>
+                            </div>
+                        ))}
+                    </div>
+                    <p className="mt-1.5 text-[11px] text-muted">{key('dollars_as_they_are')}</p>
+                </div>
+            )}
+
+            {cashier && hasDinars && hasDollars && (
+                <div className="flex items-center justify-between gap-3 rounded-xl bg-accent-soft px-3 py-2.5">
+                    <p className="text-[13px] font-medium">{key('to_accountant')}</p>
+                    <p className="text-sm font-bold text-accent tabular-nums">{total === null ? '—' : money(total)}</p>
+                </div>
+            )}
+
+            {cashier && (hasDinars || hasDollars) && data?.can_transfer && (
+                <Button variant="primary" icon={<ArrowLeftRight className="size-4" />} disabled={!ready} onClick={() => setConfirming(true)}>
+                    {key('transfer')}
+                </Button>
             )}
 
             <ConfirmDialog
                 open={confirming}
                 onClose={() => setConfirming(false)}
-                onConfirm={() => cashier && received !== null && transfer.mutate({ cashier_id: cashier.id, dollars: received })}
+                onConfirm={() => cashier && ready && transfer.mutate(hasDinars && received !== null ? { cashier_id: cashier.id, dollars: received } : { cashier_id: cashier.id })}
                 loading={transfer.isPending}
                 tone="primary"
                 title={key('confirm_heading')}
-                description={key('confirm_description')}
+                description={key(hasDinars && hasDollars ? 'confirm_description_both' : hasDollars ? 'confirm_description_payments' : 'confirm_description')}
                 confirmLabel={key('transfer')}
             >
                 <DescriptionList
                     columns={1}
                     items={[
-                        { label: key('cashier'), value: cashier?.name },
-                        { label: key('amount'), value: cashier?.dinars_text },
-                        { label: key('exchanged_at'), value: `100 $ = ${number(typedRate)} ${key('rate_unit')}` },
-                        { label: key('to_accountant'), value: received === null ? '—' : money(received) },
-                        { label: key('difference'), value: difference === null ? '—' : signed(difference) },
+                        { label: key('holder'), value: cashier?.name },
+                        ...(hasDinars
+                            ? [
+                                  { label: key('amount'), value: cashier?.dinars_text },
+                                  { label: key('exchanged_at'), value: `100 $ = ${number(typedRate)} ${key('rate_unit')}` },
+                                  { label: key(hasDollars ? 'dinars_in_dollars' : 'to_accountant'), value: received === null ? '—' : money(received) },
+                                  { label: key('difference'), value: difference === null ? '—' : <span dir="ltr">{signed(difference)}</span> },
+                              ]
+                            : []),
+                        ...(hasDollars ? [{ label: key('held_dollars'), value: cashier ? money(cashier.dollars) : '—' }] : []),
+                        ...(hasDinars && hasDollars ? [{ label: key('to_accountant'), value: total === null ? '—' : money(total) }] : []),
                     ]}
                 />
             </ConfirmDialog>

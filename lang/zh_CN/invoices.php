@@ -121,7 +121,7 @@ return [
         'transfer_amount_must_be_positive' => '请填写收到的美元，必须大于零。',
         'transfer_user_not_a_cashier' => '该用户不是收银员。',
         'transfer_description_missing' => '缺少现金转出说明或汇兑差额说明。',
-        'transfer_nothing_on_cashier' => '该收银员没有可转出的第纳尔。',
+        'transfer_nothing_on_cashier' => '此人手上没有可转出的钱。',
         'transfer_rate_out_of_the_market' => '所填美元得出的汇率为每 100 美元 :rate 千第纳尔，汇率必须在 :min 到 :max 之间。请确认填写的是美元而不是第纳尔。',
         'must_be_whole' => ':attribute 必须是整数：没有半包，也没有半副。',
         'split_needs_an_open_purchase_invoice' => '只有未确认、未删除且不在集装箱中的采购单才能拆分。',

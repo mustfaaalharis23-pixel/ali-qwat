@@ -121,7 +121,7 @@ class CustomerController extends Controller
         Gate::authorize('viewAny', CustomerPayment::class);
 
         $payments = $this->listRecords(
-            CustomerPayment::query()->where('customer_id', $record->id)->with('user'),
+            CustomerPayment::query()->where('customer_id', $record->id)->with(['user', 'holder', 'transferInvoice']),
             $request,
             searchable: ['id', 'notes'],
             sortable: ['id' => 'id', 'date' => 'date', 'amount' => 'amount'],

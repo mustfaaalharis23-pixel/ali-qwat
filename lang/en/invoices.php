@@ -121,7 +121,7 @@ return [
         'transfer_amount_must_be_positive' => 'Type the dollars you received; they must be more than zero.',
         'transfer_user_not_a_cashier' => 'This user is not a cashier.',
         'transfer_description_missing' => 'The cash transfer description or the exchange difference description is missing.',
-        'transfer_nothing_on_cashier' => 'This cashier has no dinars to transfer.',
+        'transfer_nothing_on_cashier' => 'This person holds no money to transfer.',
         'transfer_rate_out_of_the_market' => 'These dollars make a rate of :rate thousand dinars for 100 dollars, and the rate must be between :min and :max. Make sure you typed dollars, not dinars.',
         'must_be_whole' => 'The :attribute must be a whole number: there is no half a packet and no half a piece.',
         'split_needs_an_open_purchase_invoice' => 'Only a purchase invoice that is not confirmed, not deleted, and not in a container can be split.',

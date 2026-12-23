@@ -54,6 +54,7 @@ return [
         'item_sale_price_below_cost_price' => 'The item :item cannot be sold for less than its cost price.',
         'order_has_payments' => 'An order that has payments on it cannot be deleted. Delete its payments first.',
         'payment_amount_must_be_positive' => 'The amount must be more than zero.',
+        'payment_already_transferred' => 'This payment\'s money was already transferred to the accountant, so it cannot be deleted. If you need to, delete the transfer first.',
         'payment_exceeds_customer_debt' => 'The amount cannot be more than the customer\'s remaining debt (:debt).',
         'payment_order_not_open' => 'This order is not one of this customer\'s debts, or nothing is left on it.',
         'payment_exceeds_order_remaining' => 'The amount on order #:order is more than what is left on it (:remaining).',

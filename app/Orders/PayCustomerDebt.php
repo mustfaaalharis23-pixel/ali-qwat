@@ -9,7 +9,6 @@ use App\Models\Customer;
 use App\Models\CustomerPayment;
 use App\Models\CustomerPaymentOrder;
 use App\Models\Invoice;
-use App\Models\InvoiceItem;
 use App\Models\Order;
 use App\Models\SpecificDescription;
 use App\Models\User;
@@ -24,8 +23,8 @@ class PayCustomerDebt
 {
     /**
      * Records a payment of the customer and spreads it on the customer's postpaid orders that have a remaining, from the oldest to the newest.
-     * The money moves from the postpaid box to the accountant's box: an input invoice with no cashier and no images,
-     * with one line of the amount under the postpaid transfer description.
+     * The money leaves the postpaid box with the debt it pays, but it does not reach the accountant's box: it is held on the actor
+     * who took it, until a cashier money transfer moves it (see TransferCashierMoney). No invoice is saved with it.
      * The actor needs customer_payment.create and invoice.create. The amount must be more than zero and not more than the customer's debt.
      * The debt is read and everything is saved while the customer's row is locked, so two payments at the same time run one after the other.
      * Either everything is saved or nothing is.
@@ -52,9 +51,9 @@ class PayCustomerDebt
             ]);
         }
 
-        $description = $this->transferDescription();
+        $this->transferDescription();
 
-        return DB::transaction(function () use ($actor, $customer, $amount, $date, $image, $notes, $description): CustomerPayment {
+        return DB::transaction(function () use ($actor, $customer, $amount, $date, $image, $notes): CustomerPayment {
             Customer::query()->whereKey($customer->getKey())->lockForUpdate()->first();
 
             $orders = $this->openOrders($customer);
@@ -68,7 +67,7 @@ class PayCustomerDebt
                 ]);
             }
 
-            $payment = $this->recordPayment($actor, $customer, $description, $amount, $date, $image, $notes);
+            $payment = $this->recordPayment($actor, $customer, $amount, $date, $image, $notes);
 
             $this->spread($payment, $orders, $amount);
 
@@ -79,7 +78,7 @@ class PayCustomerDebt
     /**
      * Records a payment of the customer on the orders the seller chose, each with its own amount ([order id => amount]), instead of
      * spreading it from the oldest, so every order keeps what was paid on it. The payment is the amounts together, and its money
-     * moves the same way as any payment. Every order must be one of the customer's postpaid orders with something left on it,
+     * is held on the actor the same way as any payment. Every order must be one of the customer's postpaid orders with something left on it,
      * and every amount more than zero and not more than what is left on its order.
      * The actor needs customer_payment.create and invoice.create. Everything is saved while the customer's row is locked,
      * and either everything is saved or nothing is.
@@ -108,9 +107,9 @@ class PayCustomerDebt
             ]);
         }
 
-        $description = $this->transferDescription();
+        $this->transferDescription();
 
-        return DB::transaction(function () use ($actor, $customer, $amounts, $date, $image, $notes, $description): CustomerPayment {
+        return DB::transaction(function () use ($actor, $customer, $amounts, $date, $image, $notes): CustomerPayment {
             Customer::query()->whereKey($customer->getKey())->lockForUpdate()->first();
 
             $orders = $this->openOrders($customer)->keyBy('id');
@@ -119,7 +118,7 @@ class PayCustomerDebt
                 $this->ensureFitsTheOrder($orders->get((int) $orderId), $amount);
             }
 
-            $payment = $this->recordPayment($actor, $customer, $description, round(array_sum($amounts), 2), $date, $image, $notes);
+            $payment = $this->recordPayment($actor, $customer, round(array_sum($amounts), 2), $date, $image, $notes);
 
             foreach ($amounts as $orderId => $amount) {
                 CustomerPaymentOrder::create([
@@ -135,21 +134,21 @@ class PayCustomerDebt
 
     /**
      * Records the down payment of a postpaid order sold just now: a payment marked as a down payment, by the seller,
-     * on the order's date, paying this order only and not the customer's older debts. The money moves the same way as any payment,
-     * through a postpaid money withdrawal invoice. It is taken with the sale itself, so it needs no payment permission.
+     * on the order's date, paying this order only and not the customer's older debts. Its money is held on the seller the same way
+     * as any payment. It is taken with the sale itself, so it needs no payment permission.
      *
      * @throws ValidationException
      */
     public function downPayment(User $seller, Order $order, float $amount): CustomerPayment
     {
         $amount = round($amount, 2);
-        $description = $this->transferDescription();
+        $this->transferDescription();
 
-        return DB::transaction(function () use ($seller, $order, $amount, $description): CustomerPayment {
+        return DB::transaction(function () use ($seller, $order, $amount): CustomerPayment {
             $payment = CustomerPayment::create([
                 'customer_id' => $order->customer_id,
-                'invoice_id' => $this->withdrawalInvoice($seller, $order->customer, $description, $amount, $order->date, null)->id,
                 'user_id' => $seller->id,
+                'holder_id' => $seller->id,
                 'amount' => $amount,
                 'is_down_payment' => true,
                 'date' => $order->date,
@@ -210,12 +209,11 @@ class PayCustomerDebt
     }
 
     /**
-     * Saves the payment with its postpaid money withdrawal invoice.
+     * Saves the payment, its money held on the actor who took it.
      */
     private function recordPayment(
         User $actor,
         Customer $customer,
-        SpecificDescription $description,
         float $amount,
         CarbonInterface|string $date,
         ?string $image,
@@ -223,8 +221,8 @@ class PayCustomerDebt
     ): CustomerPayment {
         return CustomerPayment::create([
             'customer_id' => $customer->id,
-            'invoice_id' => $this->withdrawalInvoice($actor, $customer, $description, $amount, $date, $notes)->id,
             'user_id' => $actor->id,
+            'holder_id' => $actor->id,
             'amount' => $amount,
             'date' => $date,
             'image' => $image,
@@ -233,7 +231,7 @@ class PayCustomerDebt
     }
 
     /**
-     * The description that postpaid money moves under.
+     * The description that postpaid money moves under. A payment checks it is there, so its money can be transferred later.
      *
      * @throws ValidationException
      */
@@ -243,37 +241,6 @@ class PayCustomerDebt
             ?? throw ValidationException::withMessages([
                 'description' => __('orders.validation.payment_description_missing'),
             ]);
-    }
-
-    /**
-     * The input invoice that moves the amount from the postpaid box to the accountant's box: no cashier, no images,
-     * and one line of the amount under the postpaid transfer description.
-     */
-    private function withdrawalInvoice(
-        User $actor,
-        Customer $customer,
-        SpecificDescription $description,
-        float $amount,
-        CarbonInterface|string $date,
-        ?string $notes,
-    ): Invoice {
-        $invoice = Invoice::create([
-            'name' => "{$description->name} - {$customer->name}",
-            'type' => $description->generalDescription->type,
-            'general_description_id' => $description->general_description_id,
-            'user_id' => $actor->id,
-            'date' => $date,
-            'images' => [],
-            'notes' => $notes,
-        ]);
-
-        InvoiceItem::create([
-            'invoice_id' => $invoice->id,
-            'specific_description_id' => $description->id,
-            'price' => $amount,
-        ]);
-
-        return $invoice;
     }
 
     /**

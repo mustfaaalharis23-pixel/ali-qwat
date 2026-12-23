@@ -64,6 +64,7 @@ return [
         'yuan_box' => '人民币钱箱（按成本）',
         'cash_sales_box' => '现金销售钱箱',
         'postpaid_sales_box' => '赊账销售钱箱',
+        'held_payments_box' => '待转还款',
         'total' => '公司价值',
     ],
 

@@ -9,7 +9,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * A customer payment as a row of the payments lists and as its details: who paid how much and when, its receipt image, who recorded
- * it, its receipt to print (a deleted payment has none), and, once loaded, its withdrawal invoice and the orders it paid.
+ * it, who holds its money while it is not transferred to the accountant yet, its receipt to print (a deleted payment has none),
+ * and, once loaded, its withdrawal invoice (for a held payment, the transfer that moved its money) and the orders it paid.
  *
  * @mixin CustomerPayment
  */
@@ -29,7 +30,12 @@ class CustomerPaymentResource extends JsonResource
             'image_url' => SalesPayload::fileUrl($this->image),
             'notes' => $this->notes,
             'user' => $this->whenLoaded('user', fn (): ?string => $this->user?->name),
-            'invoice' => $this->whenLoaded('invoice', fn (): ?array => $this->invoice === null ? null : ['id' => $this->invoice->id, 'name' => $this->invoice->name]),
+            'held_by' => $this->resource->isHeld() ? $this->holder?->name : null,
+            'invoice' => $this->when($this->resource->relationLoaded('invoice'), function (): ?array {
+                $invoice = $this->invoice ?? ($this->resource->relationLoaded('transferInvoice') ? $this->transferInvoice : null);
+
+                return $invoice === null ? null : ['id' => $invoice->id, 'name' => $invoice->name];
+            }),
             'allocations' => $this->whenLoaded('allocations', fn (): array => $this->allocations->map(fn (CustomerPaymentOrder $allocation): array => [
                 'order_id' => $allocation->order_id,
                 'order_date' => $allocation->order?->date?->toDateString(),

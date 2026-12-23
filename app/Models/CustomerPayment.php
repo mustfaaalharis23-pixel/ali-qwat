@@ -3,28 +3,40 @@
 namespace App\Models;
 
 use App\Enums\OrderPaymentType;
+use App\Metrics\Period;
 use Database\Factories\CustomerPaymentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
-#[Fillable(['customer_id', 'invoice_id', 'user_id', 'amount', 'is_down_payment', 'date', 'image', 'notes'])]
+#[Fillable(['customer_id', 'invoice_id', 'transfer_invoice_id', 'user_id', 'holder_id', 'amount', 'is_down_payment', 'date', 'image', 'notes'])]
 class CustomerPayment extends BaseModel
 {
     /** @use HasFactory<CustomerPaymentFactory> */
     use HasFactory, SoftDeletes;
 
     /**
-     * A payment is not edited, only deleted. Deleting it deletes its allocations, so its orders get their remaining back,
-     * and then its withdrawal invoice, so the postpaid box and the accountant's balance go back too.
+     * A payment is not edited, only deleted. Deleting it deletes its allocations, so its orders get their remaining back.
+     * A payment recorded before the money was held has its own withdrawal invoice, deleted with it, so the postpaid box and the
+     * accountant's balance go back too. A payment whose held money was already transferred to the accountant is not deleted,
+     * so nobody's balance goes below zero; deleting the transfer holds the money again, and then the payment can be deleted.
      * The receipt image is removed from the public disk only when the payment is force deleted.
      */
     protected static function booted(): void
     {
+        static::deleting(function (CustomerPayment $payment): void {
+            if ($payment->wasTransferred()) {
+                throw ValidationException::withMessages([
+                    'payment' => __('orders.validation.payment_already_transferred'),
+                ]);
+            }
+        });
         static::deleted(function (CustomerPayment $payment): void {
             $payment->allocations()->each(fn (CustomerPaymentOrder $allocation) => $allocation->delete());
             $payment->invoice?->delete();
@@ -55,6 +67,81 @@ class CustomerPayment extends BaseModel
     public function invoice(): BelongsTo
     {
         return $this->belongsTo(Invoice::class)->withTrashed();
+    }
+
+    /**
+     * The user who holds this payment's money until it is transferred to the accountant: the one who recorded it.
+     * The payments recorded before the money was held have none, their money already reached the accountant.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function holder(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'holder_id');
+    }
+
+    /**
+     * The cashier money transfer that moved this payment's held money to the accountant's box. A deleted transfer is not found,
+     * so its payments are held again.
+     *
+     * @return BelongsTo<Invoice, $this>
+     */
+    public function transferInvoice(): BelongsTo
+    {
+        return $this->belongsTo(Invoice::class, 'transfer_invoice_id');
+    }
+
+    /**
+     * The payments whose money is still on the one who recorded them: held, and not moved by a transfer that is not deleted.
+     * When the period has an end, a payment transferred after that end was still held at it, so an old moment reads true.
+     * This is the only definition of a held payment.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function held(Builder $query, ?Period $period = null): void
+    {
+        $query
+            ->whereNotNull('holder_id')
+            ->whereDoesntHave('transferInvoice', fn (Builder $transfer): Builder => $transfer
+                ->when($period?->end, fn (Builder $transfer): Builder => $transfer->where('date', '<=', $period->end)));
+    }
+
+    /**
+     * The money of the payments held inside the period, on whoever took them, or on one holder only.
+     * This is the only definition of the held payments box.
+     */
+    public static function heldBalance(Period $period, ?User $holder = null): float
+    {
+        return round((float) static::heldInside($period, $holder)->sum('amount'), 2);
+    }
+
+    /**
+     * The payments held inside the period, on whoever took them or on one holder only, for heldBalance() and the boxes that read it
+     * in one query with their own sums.
+     *
+     * @return Builder<self>
+     */
+    public static function heldInside(Period $period, ?User $holder = null): Builder
+    {
+        return $period->applyTo(static::query()->held($period), 'date')
+            ->when($holder, fn (Builder $query): Builder => $query->where('holder_id', $holder->id));
+    }
+
+    /**
+     * Whether this payment's money is still held on the one who recorded it.
+     */
+    public function isHeld(): bool
+    {
+        return $this->holder_id !== null && $this->transferInvoice === null;
+    }
+
+    /**
+     * Whether this payment's held money was moved to the accountant by a transfer that is not deleted.
+     */
+    public function wasTransferred(): bool
+    {
+        return $this->holder_id !== null && $this->transferInvoice()->exists();
     }
 
     /**

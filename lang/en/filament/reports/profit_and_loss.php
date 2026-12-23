@@ -64,6 +64,7 @@ return [
         'yuan_box' => 'Yuan box (at cost)',
         'cash_sales_box' => 'Cash sales box',
         'postpaid_sales_box' => 'Postpaid sales box',
+        'held_payments_box' => 'Held payments',
         'total' => 'Company value',
     ],
 

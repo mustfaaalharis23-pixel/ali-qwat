@@ -2,8 +2,8 @@
 
 namespace Tests\Unit;
 
-use App\Enums\InvoiceType;
 use App\Enums\OrderPaymentType;
+use App\Invoices\TransferCashierMoney;
 use App\Metrics\Period;
 use App\Models\Customer;
 use App\Models\CustomerPayment;
@@ -11,7 +11,6 @@ use App\Models\CustomerPaymentOrder;
 use App\Models\Invoice;
 use App\Models\Order;
 use App\Models\OrderItem;
-use App\Models\SpecificDescription;
 use App\Models\User;
 use App\Orders\PayCustomerDebt;
 use App\Orders\WeeklyPaymentReminders;
@@ -62,17 +61,16 @@ class PayCustomerDebtTest extends TestCase
     }
 
     /**
-     * EN: A payment creates an input invoice with no cashier and no images, with one line of the amount under the postpaid transfer description.
-     *     So the postpaid box goes down by the amount, the accountant's balance goes up by it, and the customer's debt goes down by it.
-     * AR: التسديد ينشئ فاتورة داخل بدون كاشير وبدون صور، بيها بند واحد بالمبلغ تحت وصف تحويل الآجل.
-     *     فصندوق الآجل ينقص بالمبلغ، ورصيد المحاسب يزيد بيه، ودين الزبون ينقص بيه.
+     * EN: A payment takes the amount out of the postpaid box and off the customer's debt, and holds it on the user who recorded it
+     *     until it is transferred: no invoice is saved yet, so the accountant's balance does not move.
+     * AR: التسديد يطلّع المبلغ من صندوق الآجل ومن دين الزبون، ويعلّقه على اليوزر اللي سجّله لحد ما ينحوّل:
+     *     ما تنحفظ أي فاتورة هسه، فرصيد المحاسب ما يتحرك.
      */
-    public function test_payment_moves_the_amount_from_the_postpaid_box_to_the_accountant_balance(): void
+    public function test_payment_moves_the_amount_from_the_postpaid_box_to_who_recorded_it(): void
     {
         $actor = $this->superUser();
         $customer = Customer::factory()->create();
         $this->order($customer, '2026-08-01', 1000);
-        $description = SpecificDescription::query()->where('transfer_type', OrderPaymentType::Postpaid)->firstOrFail();
 
         $payment = (new PayCustomerDebt)->handle($actor, $customer, 400, '2026-09-10', 'customer-payments/receipt.jpg', 'Paid at the shop')->fresh();
 
@@ -83,15 +81,13 @@ class PayCustomerDebtTest extends TestCase
         $this->assertSame('customer-payments/receipt.jpg', $payment->image);
         $this->assertSame('Paid at the shop', $payment->notes);
 
-        $invoice = $payment->invoice;
-        $this->assertSame(InvoiceType::Input, $invoice->type);
-        $this->assertNull($invoice->cashier_id);
-        $this->assertSame([], $invoice->images);
-        $this->assertEquals(400, $invoice->amount);
-        $this->assertSame([$description->id], $invoice->items()->pluck('specific_description_id')->all());
+        $this->assertSame($actor->id, $payment->holder_id);
+        $this->assertNull($payment->invoice_id);
+        $this->assertSame(0, Invoice::query()->revenues()->count());
 
         $this->assertEquals(600, Order::boxBalance(OrderPaymentType::Postpaid, $this->allTime()));
-        $this->assertEquals(400, Invoice::accountantBalance($this->allTime()));
+        $this->assertEquals(0, Invoice::accountantBalance($this->allTime()));
+        $this->assertEquals(400, (new TransferCashierMoney)->dollarsOn($actor));
         $this->assertEquals(600, $customer->debt());
     }
 
@@ -134,36 +130,39 @@ class PayCustomerDebtTest extends TestCase
     }
 
     /**
-     * EN: Deleting a payment deletes its allocations and its invoice, so the orders' remaining, the postpaid box, and the accountant's balance go back to what they were.
-     * AR: حذف التسديد يحذف توزيعاته وفاتورته، فباقي الأوردرات وصندوق الآجل ورصيد المحاسب يرجعون مثل ما كانوا.
+     * EN: Deleting a held payment deletes its allocations, so the orders' remaining and the postpaid box go back to what they were,
+     *     and the money is no longer held on who recorded it; the accountant's balance never moved.
+     * AR: حذف التسديد المعلق يحذف توزيعاته، فباقي الأوردرات وصندوق الآجل يرجعون مثل ما كانوا،
+     *     والفلوس ما تبقى معلقة على اللي سجّله؛ ورصيد المحاسب أصلاً ما تحرك.
      */
     public function test_deleting_a_payment_restores_the_debt_and_both_boxes(): void
     {
+        $actor = $this->superUser();
         $customer = Customer::factory()->create();
         $first = $this->order($customer, '2026-07-01', 600);
         $second = $this->order($customer, '2026-08-01', 400);
-        $payment = (new PayCustomerDebt)->handle($this->superUser(), $customer, 800, '2026-09-10');
+        $payment = (new PayCustomerDebt)->handle($actor, $customer, 800, '2026-09-10');
 
         $payment->delete();
 
         $this->assertSoftDeleted($payment);
-        $this->assertSoftDeleted($payment->invoice);
         $this->assertSame(0, CustomerPaymentOrder::query()->count());
         $this->assertEquals(600, $first->fresh()->remaining);
         $this->assertEquals(400, $second->fresh()->remaining);
         $this->assertEquals(1000, Order::boxBalance(OrderPaymentType::Postpaid, $this->allTime()));
+        $this->assertEquals(0, (new TransferCashierMoney)->dollarsOn($actor));
         $this->assertEquals(0, Invoice::accountantBalance($this->allTime()));
     }
 
     /**
-     * EN: An order that has a payment on it cannot be deleted, and the invoice of a payment cannot be deleted on its own; both stay.
-     * AR: الأوردر اللي عليه تسديد ما ينحذف، وفاتورة التسديد ما تنحذف لوحدها؛ الثنين يبقون.
+     * EN: An order that has a payment on it cannot be deleted; it stays.
+     * AR: الأوردر اللي عليه تسديد ما ينحذف؛ يبقى.
      */
-    public function test_paid_order_and_payment_invoice_cannot_be_deleted(): void
+    public function test_paid_order_cannot_be_deleted(): void
     {
         $customer = Customer::factory()->create();
         $order = $this->order($customer, '2026-08-01', 1000);
-        $payment = (new PayCustomerDebt)->handle($this->superUser(), $customer, 400, '2026-09-10');
+        (new PayCustomerDebt)->handle($this->superUser(), $customer, 400, '2026-09-10');
 
         try {
             $order->delete();
@@ -172,15 +171,7 @@ class PayCustomerDebtTest extends TestCase
             //
         }
 
-        try {
-            $payment->invoice->delete();
-            $this->fail('The invoice of a payment must not be deleted on its own.');
-        } catch (ValidationException) {
-            //
-        }
-
         $this->assertNotSoftDeleted($order);
-        $this->assertNotSoftDeleted($payment->invoice);
     }
 
     /**
@@ -266,22 +257,24 @@ class PayCustomerDebtTest extends TestCase
     }
 
     /**
-     * EN: A payment on chosen orders moves its money like any payment: one invoice of the total 500, so the postpaid box goes down
-     *     from 1200 to 700, the accountant's balance goes up by 500, and the customer owes 700.
-     * AR: التسديد على أوردرات مختارة يحرّك فلوسه مثل أي تسديد: فاتورة وحدة بالمجموع 500، فصندوق الآجل ينزل
-     *     من 1200 إلى 700، ورصيد المحاسب يزيد 500، والزبون يبقى عليه 700.
+     * EN: A payment on chosen orders moves its money like any payment: its total 500 leaves the postpaid box, from 1200 to 700,
+     *     and is held on who recorded it, so the accountant's balance does not move, and the customer owes 700.
+     * AR: التسديد على أوردرات مختارة يحرّك فلوسه مثل أي تسديد: مجموعه 500 يطلع من صندوق الآجل، من 1200 إلى 700،
+     *     ويتعلق على اللي سجّله، فرصيد المحاسب ما يتحرك، والزبون يبقى عليه 700.
      */
     public function test_a_payment_on_chosen_orders_moves_its_total_from_the_postpaid_box(): void
     {
+        $actor = $this->superUser();
         $customer = Customer::factory()->create();
         $older = $this->order($customer, '2026-07-01', 700);
         $newer = $this->order($customer, '2026-08-01', 500);
 
-        $payment = (new PayCustomerDebt)->payOrders($this->superUser(), $customer, [$older->id => 200, $newer->id => 300], '2026-09-10');
+        $payment = (new PayCustomerDebt)->payOrders($actor, $customer, [$older->id => 200, $newer->id => 300], '2026-09-10');
 
-        $this->assertEquals(500, $payment->invoice->amount);
+        $this->assertEquals(500, $payment->amount);
         $this->assertEquals(700, Order::boxBalance(OrderPaymentType::Postpaid, $this->allTime()));
-        $this->assertEquals(500, Invoice::accountantBalance($this->allTime()));
+        $this->assertEquals(0, Invoice::accountantBalance($this->allTime()));
+        $this->assertEquals(500, (new TransferCashierMoney)->dollarsOn($actor));
         $this->assertEquals(700, $customer->debt());
     }
 

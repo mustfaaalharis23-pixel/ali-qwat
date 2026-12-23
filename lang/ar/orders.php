@@ -54,6 +54,7 @@ return [
         'item_sale_price_below_cost_price' => 'المادة :item ما تنباع بأقل من سعر كلفتها.',
         'order_has_payments' => 'الأوردر اللي عليه تسديدات ما ينحذف. احذف التسديدات أولاً.',
         'payment_amount_must_be_positive' => 'المبلغ لازم يكون أكبر من صفر.',
+        'payment_already_transferred' => 'فلوس هذا التسديد انحوّلت للمحاسب، فما ينحذف. إذا لازم، احذف التحويل أولاً.',
         'payment_exceeds_customer_debt' => 'المبلغ ما يكدر يكون أكثر من الدين الباقي على الزبون (:debt).',
         'payment_order_not_open' => 'هذا الأوردر مو من ديون هذا الزبون، أو ما باقي عليه شي.',
         'payment_exceeds_order_remaining' => 'المبلغ على أوردر #:order أكثر من الباقي عليه (:remaining).',

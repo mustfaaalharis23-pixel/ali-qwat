@@ -121,7 +121,7 @@ return [
         'transfer_amount_must_be_positive' => 'اكتب الدولار اللي استلمته، ولازم يكون أكبر من صفر.',
         'transfer_user_not_a_cashier' => 'هذا اليوزر مو كاشير.',
         'transfer_description_missing' => 'وصف سحب أموال الكاش أو وصف فرق الصرف مو موجود.',
-        'transfer_nothing_on_cashier' => 'ما على هذا الكاشير دينار حتى ينتقل.',
+        'transfer_nothing_on_cashier' => 'ما على هذا الشخص فلوس حتى تنتقل.',
         'transfer_rate_out_of_the_market' => 'الدولار المكتوب يطلّع سعر :rate ألف دينار للـ 100 دولار، والسعر لازم يكون بين :min و:max. تأكد إنك كتبت الدولار مو الدينار.',
         'must_be_whole' => ':attribute لازم يكون عدد صحيح، ما بيه نص باكيت ولا نص قطعة.',
         'split_needs_an_open_purchase_invoice' => 'بس فاتورة الشراء اللي مو مؤكدة ومو محذوفة ومو بحاوية تنقسم.',

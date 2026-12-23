@@ -19,6 +19,7 @@ return [
         'order_date' => 'Order date',
         'order_total' => 'Order total',
         'allocation_amount' => 'Paid on it',
+        'held_by' => 'Money',
     ],
 
     'sections' => [
@@ -33,5 +34,10 @@ return [
     'filters' => [
         'from' => 'From',
         'until' => 'Until',
+    ],
+
+    'money' => [
+        'held_on' => 'Held by :name',
+        'at_accountant' => 'With the accountant',
     ],
 ];

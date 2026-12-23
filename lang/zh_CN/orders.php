@@ -54,6 +54,7 @@ return [
         'item_sale_price_below_cost_price' => '商品 :item 的售价不能低于其成本价。',
         'order_has_payments' => '已有还款的订单不能删除。请先删除其还款。',
         'payment_amount_must_be_positive' => '金额必须大于零。',
+        'payment_already_transferred' => '此还款的钱已转给会计，不能删除。如有需要，请先删除该转账。',
         'payment_exceeds_customer_debt' => '金额不能超过客户的剩余欠款（:debt）。',
         'payment_order_not_open' => '该订单不是此客户的欠款，或已无剩余金额。',
         'payment_exceeds_order_remaining' => '订单 #:order 的金额超过其剩余金额（:remaining）。',

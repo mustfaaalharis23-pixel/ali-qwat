@@ -181,6 +181,8 @@ export interface CustomerPayment {
     image_url: string | null;
     notes: string | null;
     user?: string | null;
+    /** Who still holds the money of the payment, until a transfer moves it to the accountant; null once it is with the accountant. */
+    held_by?: string | null;
     invoice?: { id: number; name: string | null } | null;
     allocations?: { order_id: number; order_date: string | null; order_total: number | null; amount: number }[];
     receipt_url: string | null;

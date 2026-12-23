@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Enums\OrderPaymentType;
+use App\Invoices\TransferCashierMoney;
 use App\Metrics\Period;
 use App\Models\Customer;
 use App\Models\CustomerPayment;
@@ -67,19 +68,21 @@ class CheckoutDownPaymentTest extends TestCase
     }
 
     /**
-     * EN: The down payment moves money like any payment: out of the postpaid box and into the accountant's balance,
-     *     so the postpaid box still equals what the customers owe.
-     * AR: الدفعة الأولية تحرّك الفلوس مثل أي تسديد: تطلع من صندوق الآجل وتدخل لرصيد المحاسب،
-     *     فصندوق الآجل يضل يساوي اللي على الزبائن.
+     * EN: The down payment moves money like any payment: out of the postpaid box and onto the seller who took it, until it is
+     *     transferred, so the postpaid box still equals what the customers owe and the accountant's balance does not move.
+     * AR: الدفعة الأولية تحرّك الفلوس مثل أي تسديد: تطلع من صندوق الآجل وتتعلق على البيّاع اللي استلمها لحد ما تنحوّل،
+     *     فصندوق الآجل يضل يساوي اللي على الزبائن، ورصيد المحاسب ما يتحرك.
      */
-    public function test_down_payment_moves_the_money_from_the_postpaid_box_to_the_accountant_balance(): void
+    public function test_down_payment_moves_the_money_from_the_postpaid_box_to_the_seller(): void
     {
         $customer = Customer::factory()->create();
+        $seller = User::factory()->create();
 
-        (new Checkout)->handle(User::factory()->create(), $this->postpaidSale($customer, total: 1000, downPayment: 300));
+        (new Checkout)->handle($seller, $this->postpaidSale($customer, total: 1000, downPayment: 300));
 
         $this->assertEquals(700, Order::boxBalance(OrderPaymentType::Postpaid, $this->allTime()));
-        $this->assertEquals(300, Invoice::accountantBalance($this->allTime()));
+        $this->assertEquals(0, Invoice::accountantBalance($this->allTime()));
+        $this->assertEquals(300, (new TransferCashierMoney)->dollarsOn($seller));
         $this->assertEquals(700, $customer->debt());
     }
 
