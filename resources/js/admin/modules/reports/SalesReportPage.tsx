@@ -5,12 +5,16 @@ import { Badge, toneOf } from '../../components/ui';
 import { PageHeader } from '../../components/PageHeader';
 import { QueryError } from '../../pages/NotFound';
 import { columnLabel, PeriodBar, ReportTable, TotalCards, useReport, useReportParams, type ReportPayload } from './shared';
+import { ProfitCell, Share } from '../../components/ItemName';
 
 interface SalesRow {
     day: string;
     cash: number;
     postpaid: number;
     total: number;
+    /** The day's profit and its share of the day's sales after discount, for who may see the cost. */
+    profit?: number;
+    profit_margin_percentage?: number;
 }
 
 /** What one sale type sold in the period, with the profit its orders kept when the user may see the cost. */
@@ -20,6 +24,7 @@ interface SaleTypeSales {
     color: string;
     sales: number;
     profit?: number;
+    profit_margin_percentage?: number;
 }
 
 interface SalesPayload extends ReportPayload<SalesRow> {
@@ -48,6 +53,9 @@ function SaleTypeCards({ types }: { types: SaleTypeSales[] }) {
                                 <div className="text-end">
                                     <p className="text-xs text-muted">{t('admin/reports.by_sale_type.profit')}</p>
                                     <p className="mt-0.5 text-lg font-semibold text-success tabular-nums">{money(type.profit)}</p>
+                                    <p className="mt-0.5 text-xs text-muted">
+                                        {t('admin/reports.margin.label')} <Share value={type.profit_margin_percentage} size="md" />
+                                    </p>
                                 </div>
                             )}
                         </div>
@@ -159,6 +167,16 @@ export function SalesReportPage() {
                         className: 'font-semibold',
                         render: (row) => number(row.total),
                     },
+                    ...(data?.columns.some((column) => column.name === 'profit')
+                        ? [
+                              {
+                                  name: 'profit',
+                                  label: columnLabel(data, 'profit', t('filament/reports/sales.columns.profit')),
+                                  numeric: true,
+                                  render: (row: SalesRow) => <ProfitCell profit={row.profit} margin={row.profit_margin_percentage} />,
+                              },
+                          ]
+                        : []),
                 ]}
             />
             {data && <TotalCards totals={data.totals} className="mt-4 xl:grid-cols-3" />}

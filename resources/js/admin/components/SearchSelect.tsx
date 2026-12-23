@@ -6,11 +6,14 @@ import { api, type Query } from '../lib/api';
 import { cn } from '../lib/format';
 import { useT } from '../lib/i18n';
 import { controlClass, Spinner } from './ui';
+import { ItemPicture } from './ItemName';
 
 export interface SearchOption {
     value: number | string;
     label: string;
     description?: string | null;
+    /** The item's picture, sent with the options of items only; an option that has the field shows a picture, even an empty one. */
+    image_url?: string | null;
 }
 
 interface SearchSelectProps {
@@ -24,6 +27,8 @@ interface SearchSelectProps {
     invalid?: boolean;
     /** The label of the chosen value before the list was searched, such as the customer of an order being edited. */
     initialLabel?: string | null;
+    /** The picture of the chosen item before the list was searched, for an item select. */
+    initialImageUrl?: string | null;
     clearable?: boolean;
     id?: string;
     /** Opens the list as soon as the select shows, for a select that appears because the user asked to choose. */
@@ -38,13 +43,14 @@ const SCREEN_MARGIN = 12;
 const PANEL_HEIGHT = LIST_HEIGHT + SEARCH_HEIGHT;
 
 /** A select that searches the server as the user types, for long lists such as the customers or the items. */
-export function SearchSelect({ endpoint, value, onChange, placeholder, query = {}, disabled, invalid, initialLabel, clearable = true, id, defaultOpen = false }: SearchSelectProps) {
+export function SearchSelect({ endpoint, value, onChange, placeholder, query = {}, disabled, invalid, initialLabel, initialImageUrl, clearable = true, id, defaultOpen = false }: SearchSelectProps) {
     const t = useT();
     const [open, setOpen] = useState(defaultOpen);
     const [search, setSearch] = useState('');
     const [highlight, setHighlight] = useState(0);
     const [debounced, setDebounced] = useState('');
-    const [chosen, setChosen] = useState<SearchOption | null>(value !== null && value !== undefined && initialLabel ? { value, label: initialLabel } : null);
+    const initial = (chosenValue: number | string): SearchOption => ({ value: chosenValue, label: initialLabel ?? '', ...(initialImageUrl !== undefined ? { image_url: initialImageUrl } : {}) });
+    const [chosen, setChosen] = useState<SearchOption | null>(value !== null && value !== undefined && initialLabel ? initial(value) : null);
     const ref = useRef<HTMLDivElement>(null);
     const panelRef = useRef<HTMLDivElement>(null);
     const [position, setPosition] = useState<{ top: number; left: number; width: number; above: boolean; listHeight: number } | null>(null);
@@ -56,9 +62,9 @@ export function SearchSelect({ endpoint, value, onChange, placeholder, query = {
 
     useEffect(() => {
         if (value === null || value === undefined || value === '') setChosen(null);
-        else if (initialLabel && chosen?.value !== value) setChosen({ value, label: initialLabel });
+        else if (initialLabel && chosen?.value !== value) setChosen(initial(value));
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [value, initialLabel]);
+    }, [value, initialLabel, initialImageUrl]);
 
     useEffect(() => {
         if (!open) return;
@@ -103,7 +109,9 @@ export function SearchSelect({ endpoint, value, onChange, placeholder, query = {
         staleTime: 30_000,
     });
 
-    const selectedLabel = chosen?.label ?? data?.data.find((option) => option.value === value)?.label;
+    const selected = chosen ?? data?.data.find((option) => option.value === value) ?? null;
+    const selectedLabel = selected?.label;
+    const hasPicture = (option: SearchOption | null) => option !== null && option.image_url !== undefined;
 
     return (
         <div ref={ref} className="relative">
@@ -115,7 +123,10 @@ export function SearchSelect({ endpoint, value, onChange, placeholder, query = {
                 onClick={() => setOpen((current) => !current)}
                 className={cn(controlClass, 'flex h-9 w-full items-center justify-between gap-2 text-start')}
             >
-                <span className={cn('truncate', !selectedLabel && 'text-faint')}>{selectedLabel ?? placeholder ?? t('admin.form.choose')}</span>
+                <span className={cn('flex min-w-0 items-center gap-2', !selectedLabel && 'text-faint')}>
+                    {hasPicture(selected) && <ItemPicture url={selected?.image_url} className="size-6 rounded" />}
+                    <span className="truncate">{selectedLabel ?? placeholder ?? t('admin.form.choose')}</span>
+                </span>
                 <span className="flex items-center gap-1 text-faint">
                     {clearable && value !== null && value !== undefined && value !== '' && !disabled && (
                         <X
@@ -192,9 +203,12 @@ export function SearchSelect({ endpoint, value, onChange, placeholder, query = {
                                 onMouseEnter={() => setHighlight(index)}
                                 className={cn('flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-start text-[13px]', index === highlight ? 'bg-hover' : '', option.value === value && 'text-accent')}
                             >
-                                <span className="min-w-0">
-                                    <span className="block truncate">{option.label}</span>
-                                    {option.description && <span className="block truncate text-xs text-muted">{option.description}</span>}
+                                <span className="flex min-w-0 items-center gap-2.5">
+                                    {hasPicture(option) && <ItemPicture url={option.image_url} />}
+                                    <span className="min-w-0">
+                                        <span className="block truncate">{option.label}</span>
+                                        {option.description && <span className="block truncate text-xs text-muted">{option.description}</span>}
+                                    </span>
                                 </span>
                                 {option.value === value && <Check className="size-4 shrink-0 text-accent" />}
                             </button>

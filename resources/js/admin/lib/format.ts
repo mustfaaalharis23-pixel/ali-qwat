@@ -11,6 +11,17 @@ export function number(value: number | string | null | undefined, maxDecimals = 
     return maxDecimals === 2 ? numberFormat.format(parsed) : new Intl.NumberFormat('en-US', { maximumFractionDigits: maxDecimals }).format(parsed);
 }
 
+/** A percentage to one decimal, as the server rounds it: 47.4%. Nothing shows as a dash. */
+export function percent(value: number | null | undefined): string {
+    if (value === null || value === undefined || Number.isNaN(value)) return '—';
+    return `${number(value, 1)}%`;
+}
+
+/** The part as a percentage of its whole, to one decimal, the same way the server works it out; nothing of nothing is 0. */
+export function percentOf(part: number, whole: number): number {
+    return whole <= 0 ? 0 : Math.round((part / whole) * 1000) / 10;
+}
+
 /** The currency as the reader writes it: Iraqi dinar is د.ع in Arabic and IQD otherwise; dollars and yuan keep their signs. */
 function currencyLabel(currency: string): string {
     if (currency === 'IQD') return document.documentElement.lang === 'ar' ? 'د.ع' : 'IQD';

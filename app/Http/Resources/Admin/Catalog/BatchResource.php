@@ -27,7 +27,7 @@ class BatchResource extends JsonResource
         return [
             'id' => $this->id,
             'item_id' => $this->item_id,
-            'item' => $this->item === null ? null : ['id' => $this->item->id, 'name' => $this->item->name],
+            'item' => $this->item === null ? null : ['id' => $this->item->id, 'name' => $this->item->name, 'image_url' => $this->item->imageUrl()],
             'lens_power_id' => $this->lens_power_id,
             'lens_power' => $this->lensPower?->value,
             'colors' => $this->colors->map(fn (BatchColor $color): array => ['color' => $color->color?->name, 'pieces' => (float) $color->pieces])->values()->all(),

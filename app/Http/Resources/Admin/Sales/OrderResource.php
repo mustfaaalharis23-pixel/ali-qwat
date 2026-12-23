@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Admin\Sales;
 
+use App\Metrics\Percentage;
 use App\Models\Order;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -37,7 +38,8 @@ class OrderResource extends JsonResource
             'remaining' => (float) $this->remaining,
             'total_cost' => $seesCost ? (float) $this->total_cost : null,
             'profit' => $seesCost ? (float) $this->profit : null,
-            'profit_margin_percentage' => $seesCost ? ($totalAmount <= 0 ? 0.0 : round((float) $this->profit / $totalAmount * 100, 1)) : null,
+            'profit_margin_percentage' => $seesCost ? Percentage::of((float) $this->profit, $totalAmount) : null,
+            'discount_percentage' => Percentage::of((float) $this->amount - $totalAmount, (float) $this->amount),
             'cashier' => $this->cashier?->name,
             'user' => $this->user?->name,
             'deleted_at' => $this->deleted_at?->toIso8601String(),

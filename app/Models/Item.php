@@ -1004,6 +1004,14 @@ class Item extends BaseModel
     }
 
     /**
+     * The public url of the item's picture, shown beside its name wherever the item is shown; nothing for an item without one.
+     */
+    public function imageUrl(): ?string
+    {
+        return $this->image ? Storage::disk('public')->url($this->image) : null;
+    }
+
+    /**
      * The profit margin: the sale price minus the cost price. It is not stored.
      * The cost price is read only for users: it is not fillable, so only the system sets it.
      */

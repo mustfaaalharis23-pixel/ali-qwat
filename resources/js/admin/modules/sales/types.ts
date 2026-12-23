@@ -22,7 +22,10 @@ export interface OrderRow {
     remaining: number;
     total_cost: number | null;
     profit: number | null;
+    /** The profit ÷ what the order came to after its discount, for who may see the cost. */
     profit_margin_percentage: number | null;
+    /** The discount ÷ the amount before it. */
+    discount_percentage: number;
     cashier: string | null;
     user: string | null;
     deleted_at: string | null;
@@ -37,7 +40,7 @@ export interface PrintLinks {
 
 export interface OrderLine {
     id: number;
-    item: { id: number; name: string } | null;
+    item: { id: number; name: string; image_url: string | null } | null;
     power: string | null;
     colors: { name: string; pieces: number }[];
     quantity: number;
@@ -47,8 +50,13 @@ export interface OrderLine {
     is_by_piece: boolean;
     price: number;
     total_price: number;
+    /** The line's share of the order's discount, and what the line came to after it. */
+    discount: number;
+    net: number;
     cost_price: number | null;
     profit: number | null;
+    /** The line's profit ÷ what it came to after its discount, for who may see the cost. */
+    profit_margin_percentage: number | null;
 }
 
 export interface OrderPaymentLine {

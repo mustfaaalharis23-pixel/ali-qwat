@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Builder;
 
 /**
  * The purchases report: one row per supplier with its total purchases inside the period, from the largest to the smallest,
- * and under the table the total of all purchases. Each row opens the items bought from the supplier with their quantities and amounts.
+ * and under the table the total of all purchases. Each row opens the items bought from the supplier with their pictures, quantities and amounts.
  * The purchases are the purchase invoices' amounts, pending or confirmed. Deleted invoices and deleted lines are not counted.
  */
 class PurchasesReport extends Report
@@ -90,11 +90,12 @@ class PurchasesReport extends Report
             ->orderBy('item_id')
             ->get();
 
-        $names = Item::withTrashed()->whereIn('id', $lines->pluck('item_id'))->pluck('name', 'id');
+        $items = Item::withTrashed()->whereIn('id', $lines->pluck('item_id'))->get(['id', 'name', 'image'])->keyBy('id');
 
         return $lines
             ->map(fn (object $line): array => [
-                'name' => $names[$line->item_id],
+                'name' => $items[$line->item_id]->name,
+                'image_url' => $items[$line->item_id]->imageUrl(),
                 'quantity' => (float) $line->bought_quantity,
                 'amount' => (float) $line->bought_amount,
             ])

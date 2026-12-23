@@ -4,6 +4,7 @@ namespace App\Reports;
 
 use App\Enums\OrderSaleType;
 use App\Metrics\Currency;
+use App\Metrics\Percentage;
 use App\Metrics\Period;
 use App\Models\Item;
 use App\Models\OrderItem;
@@ -11,7 +12,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * The item details report: one item ($data['item_id']) inside the period. Its rows are the item's sale lines, newest first, each with
@@ -96,8 +96,9 @@ class ItemDetailsReport extends Report
                     'unit_price' => $isRetail ? round((float) $line->price / Item::PIECES_IN_A_DOZEN, 2) : (float) $line->price,
                     'amount' => (float) $line->total_price,
                     'discount' => round((float) $line->discount, 2),
-                    'net' => round((float) $line->total_price - (float) $line->discount, 2),
-                    ...($seesCost ? ['profit' => (float) $line->profit] : []),
+                    'discount_percentage' => Percentage::of((float) $line->discount, (float) $line->total_price),
+                    'net' => $net = round((float) $line->total_price - (float) $line->discount, 2),
+                    ...($seesCost ? ['profit' => (float) $line->profit, 'profit_margin_percentage' => Percentage::of((float) $line->profit, $net)] : []),
                 ];
             })
             ->all();
@@ -175,7 +176,7 @@ class ItemDetailsReport extends Report
         return [
             'id' => $item->id,
             'name' => $item->name,
-            'image_url' => $item->image ? Storage::disk('public')->url($item->image) : null,
+            'image_url' => $item->imageUrl(),
             'supplier' => $item->supplier?->name_ar,
             'category' => $item->category?->name,
             'pieces_per_packet' => $item->pieces_per_packet,

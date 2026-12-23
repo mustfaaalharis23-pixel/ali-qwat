@@ -10,6 +10,7 @@ use App\Http\Controllers\Admin\Concerns\ListsRecords;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Admin\Sales\OrderResource;
 use App\Http\Resources\Admin\Sales\SalesPayload;
+use App\Metrics\Percentage;
 use App\Models\Color;
 use App\Models\CustomerPayment;
 use App\Models\CustomerPaymentOrder;
@@ -106,7 +107,7 @@ class OrderController extends Controller
             'total_dinars' => $record->totalInDinars(),
             'lines' => $record->items->map(fn (OrderItem $line): array => [
                 'id' => $line->id,
-                'item' => $line->item === null ? null : ['id' => $line->item->id, 'name' => $line->item->name],
+                'item' => $line->item === null ? null : ['id' => $line->item->id, 'name' => $line->item->name, 'image_url' => $line->item->imageUrl()],
                 'power' => $line->lensPower?->value === null ? null : (string) $line->lensPower->value,
                 'colors' => array_map(fn (array $color): array => [
                     'name' => (string) ($colorNames[$color['color_id']] ?? ''),
@@ -118,8 +119,11 @@ class OrderController extends Controller
                 'is_by_piece' => $line->package === Package::Piece,
                 'price' => (float) $line->price,
                 'total_price' => (float) $line->total_price,
+                'discount' => round((float) $line->discount, 2),
+                'net' => $net = round((float) $line->total_price - (float) $line->discount, 2),
                 'cost_price' => $seesCost ? (float) $line->cost_price : null,
                 'profit' => $seesCost ? (float) $line->profit : null,
+                'profit_margin_percentage' => $seesCost ? Percentage::of((float) $line->profit, $net) : null,
             ])->values(),
             'payments' => $record->payment_type === OrderPaymentType::Postpaid ? $this->paymentsOf($record) : null,
             'weekly' => $this->weeklyOf($record),

@@ -4,13 +4,18 @@ import { Badge, Field, Tabs } from '../../components/ui';
 import { PageHeader } from '../../components/PageHeader';
 import { QueryError } from '../../pages/NotFound';
 import { columnLabel, PeriodBar, ReportTable, TotalCards, useReport, useReportParams, type ReportPayload } from './shared';
+import { ItemName, ProfitCell } from '../../components/ItemName';
 
 interface ItemSalesRow {
     rank: number;
     item: string;
+    image_url: string | null;
     quantity: number;
     packets: number | null;
     amount: number;
+    /** The item's profit and its share of what it sold for after discount, for who may see the cost. */
+    profit?: number;
+    profit_margin_percentage?: number;
 }
 
 export function ItemSalesReportPage() {
@@ -60,7 +65,7 @@ export function ItemSalesReportPage() {
                     {
                         name: 'item',
                         label: columnLabel(data, 'item', t('filament/reports/item_sales.columns.item')),
-                        className: 'font-medium',
+                        render: (row) => <ItemName name={row.item} imageUrl={row.image_url} />,
                     },
                     {
                         name: 'quantity',
@@ -83,6 +88,16 @@ export function ItemSalesReportPage() {
                         className: sorted('amount'),
                         render: (row) => number(row.amount),
                     },
+                    ...(data?.columns.some((column) => column.name === 'profit')
+                        ? [
+                              {
+                                  name: 'profit',
+                                  label: columnLabel(data, 'profit', t('filament/reports/item_sales.columns.profit')),
+                                  numeric: true,
+                                  render: (row: ItemSalesRow) => <ProfitCell profit={row.profit} margin={row.profit_margin_percentage} />,
+                              },
+                          ]
+                        : []),
                 ]}
             />
             {data && <TotalCards totals={data.totals} className="mt-4" />}

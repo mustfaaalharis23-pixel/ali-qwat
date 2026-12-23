@@ -12,6 +12,7 @@ return [
         'quantity' => '销售数量（打）',
         'packets' => '包数',
         'amount' => '销售额',
+        'profit' => '利润',
     ],
     'totals' => [
         'amount' => '商品销售总额',

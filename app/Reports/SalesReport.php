@@ -5,6 +5,7 @@ namespace App\Reports;
 use App\Enums\OrderPaymentType;
 use App\Enums\OrderSaleType;
 use App\Metrics\Currency;
+use App\Metrics\Percentage;
 use App\Metrics\Period;
 use App\Models\Item;
 use App\Models\Order;
@@ -13,8 +14,9 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 
 /**
- * The sales report: one row per day with sales, showing its cash sales, its postpaid sales, and their total,
- * and under the table the totals of the period. The sales are the orders' total amounts, so a discount is counted.
+ * The sales report: one row per day with sales, showing its cash sales, its postpaid sales, and their total, and for a user
+ * who may see the cost the profit its orders kept with its margin percentage (Percentage::of the profit and the total), and
+ * under the table the totals of the period. The sales are the orders' total amounts, so a discount is counted.
  * Deleted orders are not counted.
  */
 class SalesReport extends Report
@@ -36,6 +38,7 @@ class SalesReport extends Report
             $this->column('cash', (string) OrderPaymentType::Cash->getLabel()),
             $this->column('postpaid', (string) OrderPaymentType::Postpaid->getLabel()),
             $this->column('total', __('filament/reports/sales.columns.total')),
+            ...($this->seesCost() ? [$this->column('profit', __('filament/reports/sales.columns.profit'))] : []),
         ];
     }
 
@@ -45,23 +48,26 @@ class SalesReport extends Report
     public function rows(Period $period): array
     {
         $dayFormat = $period->start->year === $period->end->year ? 'd/m' : 'd/m/Y';
+        $seesCost = $this->seesCost();
 
         return $period->applyTo(Order::query(), 'date')
             ->toBase()
-            ->selectRaw('date, payment_type, sum(total_amount) as sales')
+            ->selectRaw('date, payment_type, sum(total_amount) as sales, sum(profit) as profit')
             ->groupBy('date', 'payment_type')
             ->orderBy('date')
             ->get()
             ->groupBy(fn (object $sale): string => CarbonImmutable::parse($sale->date)->toDateString())
-            ->map(function (Collection $daySales, string $day) use ($dayFormat): array {
+            ->map(function (Collection $daySales, string $day) use ($dayFormat, $seesCost): array {
                 $cash = (float) $daySales->firstWhere('payment_type', OrderPaymentType::Cash->value)?->sales;
                 $postpaid = (float) $daySales->firstWhere('payment_type', OrderPaymentType::Postpaid->value)?->sales;
+                $profit = round((float) $daySales->sum('profit'), 2);
 
                 return [
                     'day' => CarbonImmutable::parse($day)->format($dayFormat),
                     'cash' => $cash,
                     'postpaid' => $postpaid,
                     'total' => $cash + $postpaid,
+                    ...($seesCost ? ['profit' => $profit, 'profit_margin_percentage' => Percentage::of($profit, $cash + $postpaid)] : []),
                 ];
             })
             ->values()
@@ -70,10 +76,11 @@ class SalesReport extends Report
 
     /**
      * What each sale type sold in the fetched period, shown under the table: the wholesale and the retail, each with its sales
-     * (the orders' total amounts, as the table counts them) and, for a user who may see the cost, the profit its orders kept.
+     * (the orders' total amounts, as the table counts them) and, for a user who may see the cost, the profit its orders kept and
+     * its margin percentage.
      * Nothing when the period sold nothing. Deleted orders are not counted.
      *
-     * @return list<array{type: string, label: string, color: string, sales: float, profit?: float}>
+     * @return list<array{type: string, label: string, color: string, sales: float, profit?: float, profit_margin_percentage?: float}>
      */
     public function bySaleType(): array
     {
@@ -87,15 +94,20 @@ class SalesReport extends Report
             ->groupBy('sale_type')
             ->get()
             ->keyBy('sale_type');
-        $seesCost = Gate::allows('viewCostPrice', Item::class);
+        $seesCost = $this->seesCost();
 
-        return array_map(fn (OrderSaleType $type): array => [
-            'type' => $type->value,
-            'label' => $type->getLabel(),
-            'color' => $type->getColor(),
-            'sales' => (float) ($sales->get($type->value)->sales ?? 0),
-            ...($seesCost ? ['profit' => (float) ($sales->get($type->value)->profit ?? 0)] : []),
-        ], OrderSaleType::cases());
+        return array_map(function (OrderSaleType $type) use ($sales, $seesCost): array {
+            $sold = (float) ($sales->get($type->value)->sales ?? 0);
+            $profit = (float) ($sales->get($type->value)->profit ?? 0);
+
+            return [
+                'type' => $type->value,
+                'label' => $type->getLabel(),
+                'color' => $type->getColor(),
+                'sales' => $sold,
+                ...($seesCost ? ['profit' => $profit, 'profit_margin_percentage' => Percentage::of($profit, $sold)] : []),
+            ];
+        }, OrderSaleType::cases());
     }
 
     /**
@@ -125,5 +137,13 @@ class SalesReport extends Report
                 'currency' => Currency::UsDollar,
             ],
         ];
+    }
+
+    /**
+     * Whether the signed-in user may see what the items cost, so the profit and its margin show.
+     */
+    private function seesCost(): bool
+    {
+        return Gate::allows('viewCostPrice', Item::class);
     }
 }

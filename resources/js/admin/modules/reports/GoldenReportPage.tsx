@@ -6,10 +6,12 @@ import { Badge, Field, Input } from '../../components/ui';
 import { PageHeader } from '../../components/PageHeader';
 import { QueryError } from '../../pages/NotFound';
 import { columnLabel, PeriodBar, ReportTable, useReport, useReportParams, type ReportPayload } from './shared';
+import { ItemName } from '../../components/ItemName';
 
 interface GoldenRow {
     rank: number;
     item: string;
+    image_url: string | null;
     lists: string;
     quantity: number;
     packets: number | null;
@@ -105,7 +107,7 @@ export function GoldenReportPage() {
                     {
                         name: 'item',
                         label: columnLabel(data, 'item', t('filament/reports/golden.columns.item')),
-                        className: 'font-medium',
+                        render: (row) => <ItemName name={row.item} imageUrl={row.image_url} />,
                     },
                     {
                         name: 'lists',

@@ -8,7 +8,6 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * An item as the admin application shows it. The cost price and the profit margin are only in the answer for a user
@@ -54,7 +53,7 @@ class ItemResource extends JsonResource
             'id' => $this->id,
             'name' => $this->name,
             'image' => $this->image,
-            'image_url' => $this->image ? Storage::disk('public')->url($this->image) : null,
+            'image_url' => $this->resource->imageUrl(),
             'description' => $this->description,
             'supplier_id' => $this->supplier_id,
             'supplier' => $this->whenLoaded('supplier', fn (): ?array => $this->supplier === null ? null : ['id' => $this->supplier->id, 'name' => $this->supplier->name_ar]),

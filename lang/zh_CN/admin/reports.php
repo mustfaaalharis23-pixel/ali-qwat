@@ -58,4 +58,7 @@ return [
         'sales' => '销售额',
         'profit' => '利润',
     ],
+    'margin' => [
+        'label' => '利润率',
+    ],
 ];

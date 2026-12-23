@@ -317,6 +317,7 @@ class PurchaseInvoiceController extends Controller
                 'description' => $description->item?->pieces_per_packet === null
                     ? null
                     : __('filament/resources/invoice_item.fields.pieces_per_packet').': '.$description->item->pieces_per_packet,
+                'image_url' => $description->item?->imageUrl(),
             ])->values(),
         ]);
     }

@@ -12,6 +12,7 @@ return [
         'quantity' => 'Sold quantity (dozens)',
         'packets' => 'Packets',
         'amount' => 'Sales amount',
+        'profit' => 'Profit',
     ],
     'totals' => [
         'amount' => 'Total item sales',

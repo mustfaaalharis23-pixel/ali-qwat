@@ -7,6 +7,7 @@ use App\Models\Color;
 use App\Models\Item;
 use App\Models\LensPower;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use OpenSpout\Common\Entity\Row;
@@ -127,14 +128,15 @@ class ReadPurchaseExcelTest extends TestCase
     }
 
     /**
-     * EN: An item is found by its name being the code, in any letter case; a code no item has, a code two items have,
-     *     or an item whose packet differs from the file's is reported on its line, and the line is still read.
-     * AR: المادة تنلگى لمن اسمها هو الكود، بأي حروف كبيرة أو صغيرة؛ والكود اللي ماكو مادة بيه، أو بيه مادتين،
-     *     أو المادة اللي تعبئة باكيتها غير الملف، ينذكر على بنده، والبند ينقرا عادي.
+     * EN: An item is found by its name being the code, in any letter case, and comes with its picture; a code no item has,
+     *     a code two items have, or an item whose packet differs from the file's is reported on its line, and the line is
+     *     still read.
+     * AR: المادة تنلگى لمن اسمها هو الكود، بأي حروف كبيرة أو صغيرة، وتجي ويا صورتها؛ والكود اللي ماكو مادة بيه، أو بيه
+     *     مادتين، أو المادة اللي تعبئة باكيتها غير الملف، ينذكر على بنده، والبند ينقرا عادي.
      */
     public function test_items_are_found_by_their_code(): void
     {
-        $found = Item::factory()->create(['name' => 'a-02', 'pieces_per_packet' => 24]);
+        $found = Item::factory()->create(['name' => 'a-02', 'pieces_per_packet' => 24, 'image' => 'items/a-02.jpg']);
         Item::factory()->count(2)->create(['name' => 'X-1']);
         Item::factory()->create(['name' => 'B-7', 'pieces_per_packet' => 20]);
         Color::factory()->create(['name' => 'black']);
@@ -147,7 +149,10 @@ class ReadPurchaseExcelTest extends TestCase
             $this->itemRow('B-7', '+50-25box', 'black 24', packets: 25, price: 1.6),
         ]))['lines'];
 
-        $this->assertEquals(['id' => $found->id, 'name' => 'a-02', 'specific_description_id' => $found->specificDescription->id], $lines[0]['item']);
+        $this->assertEquals(
+            ['id' => $found->id, 'name' => 'a-02', 'specific_description_id' => $found->specificDescription->id, 'image_url' => Storage::disk('public')->url('items/a-02.jpg')],
+            $lines[0]['item'],
+        );
         $this->assertSame([], $lines[0]['issues']);
         $this->assertNull($lines[1]['item']);
         $this->assertSame(['item_not_found'], $this->types($lines[1]['issues']));

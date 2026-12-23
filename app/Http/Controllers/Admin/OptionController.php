@@ -48,6 +48,7 @@ class OptionController extends Controller
                 'value' => $model->getKey(),
                 'label' => (string) $label($model),
                 'description' => $description($model),
+                ...($model instanceof Item ? ['image_url' => $model->imageUrl()] : []),
             ])->values(),
         ]);
     }

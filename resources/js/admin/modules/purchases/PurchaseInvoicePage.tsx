@@ -14,6 +14,7 @@ import { QueryError } from '../../pages/NotFound';
 import { dinars, dollars, EnumBadge, SHOW_DINARS, FileField, RouteButton, SplitBadge, yuan, type EnumValue, type PurchaseInvoiceRow } from './shared';
 import { useInvoiceActions } from './invoiceActions';
 import { AuditsSection } from '../system/AuditsPanel';
+import { ItemName } from '../../components/ItemName';
 
 export interface PurchaseLine {
     id: number;
@@ -207,7 +208,7 @@ function LineGroupsModal({ line, onClose }: { line: PurchaseLine; onClose: () =>
             open
             onClose={onClose}
             size="lg"
-            title={line.description}
+            title={<ItemName name={line.description} imageUrl={line.item?.image_url} pictureClassName="size-9" />}
             description={t('filament/resources/purchase_invoice.groups_modal.description', { packet: number(packet), packets: number(line.boxes_count), pieces: number(line.quantity) })}
             footer={<Button onClick={onClose}>{t('filament/resources/purchase_invoice.actions.close')}</Button>}
         >
@@ -294,7 +295,7 @@ function FinalCostModal({ line, invoice, onClose }: { line: PurchaseLine; invoic
     ];
 
     return (
-        <Modal open onClose={onClose} size="xl" title={line.description} description={label('description')} footer={<Button onClick={onClose}>{t('filament/resources/purchase_invoice.actions.close')}</Button>}>
+        <Modal open onClose={onClose} size="xl" title={<ItemName name={line.description} imageUrl={line.item?.image_url} pictureClassName="size-9" />} description={label('description')} footer={<Button onClick={onClose}>{t('filament/resources/purchase_invoice.actions.close')}</Button>}>
             <div className="space-y-4">
                 <div>
                     <p className="mb-2 text-[13px] font-medium">{label('rates')}</p>

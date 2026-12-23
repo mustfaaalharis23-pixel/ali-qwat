@@ -12,6 +12,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { SearchSelect } from '../../components/SearchSelect';
 import { QueryError } from '../../pages/NotFound';
 import type { CartLineInput, CartSummary, ItemCard, SaleType } from './types';
+import { ItemPicture } from '../../components/ItemName';
 
 interface EditData {
     id: number;
@@ -514,7 +515,9 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                                 return (
                                 <li key={line.key} className="px-5 py-3">
                                     <div className="flex items-start justify-between gap-2">
-                                        <div className="min-w-0">
+                                        <div className="flex min-w-0 items-start gap-2.5">
+                                            <ItemPicture url={line.image} className="size-10" />
+                                            <div className="min-w-0">
                                             <p className="truncate text-sm font-medium">{line.name}</p>
                                             <div className="mt-1 flex flex-wrap gap-1">
                                                 {line.power !== null && <Badge tone="info">{checkout('power_value', { value: String(line.power) })}</Badge>}
@@ -522,6 +525,7 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                                                     <Badge key={color.name}>{`${color.name} ${color.pieces}`}</Badge>
                                                 ))}
                                             </div>
+                                        </div>
                                         </div>
                                         <button type="button" onClick={() => setCount(index, 0)} className="rounded-md p-1 text-faint hover:bg-danger-soft hover:text-danger" aria-label={checkout('remove')}>
                                             <Trash2 className="size-4" />

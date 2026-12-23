@@ -12,13 +12,14 @@ import { SearchSelect } from '../../components/SearchSelect';
 import type { Abilities } from '../../components/RecordActions';
 import { QueryError } from '../../pages/NotFound';
 import { BulkActions, EnumBadge, Notice, RecordHeaderActions, RecordTabs, Section, Segmented, useInvoiceTypes, useIsSuper, useRowMenu, useTransferTypes, type EnumValue } from './shared';
+import { ItemName } from '../../components/ItemName';
 
 export interface SpecificDescription {
     id: number;
     name: string;
     general_description_id: number;
     general_description: { id: number; name: string; type: EnumValue; is_purchases_description: boolean } | null;
-    item: { id: number; name: string } | null;
+    item: { id: number; name: string; image_url: string | null } | null;
     is_item_description: boolean;
     transfer_type: EnumValue | null;
     deleted_at: string | null;
@@ -80,7 +81,7 @@ export function SpecificDescriptionsPage() {
                         ),
                     },
                     { key: 'general_description', header: t('filament/resources/specific_description.fields.general_description'), cell: (description) => description.general_description?.name ?? '—' },
-                    { key: 'item', header: t('filament/resources/specific_description.fields.item'), cell: (description) => description.item?.name ?? <span className="text-faint">—</span> },
+                    { key: 'item', header: t('filament/resources/specific_description.fields.item'), cell: (description) => (description.item ? <ItemName name={description.item.name} imageUrl={description.item.image_url} /> : <span className="text-faint">—</span>) },
                     { key: 'transfer_type', header: t('filament/resources/specific_description.fields.transfer_type'), cell: (description) => <EnumBadge value={description.transfer_type} /> },
                 ]}
             />
@@ -228,7 +229,7 @@ export function SpecificDescriptionPage() {
                                                     </ButtonLink>
                                                 ) : '—',
                                             },
-                                            { label: t('filament/resources/specific_description.fields.item'), value: description.item?.name, hidden: !description.item },
+                                            { label: t('filament/resources/specific_description.fields.item'), value: description.item ? <ItemName name={description.item.name} imageUrl={description.item.image_url} to={`/items/${description.item.id}`} /> : null, hidden: !description.item },
                                             { label: t('filament/resources/specific_description.fields.transfer_type'), value: <EnumBadge value={description.transfer_type} />, hidden: !isSuper },
                                         ]}
                                     />

@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { FileChartColumn } from 'lucide-react';
-import { cn, money, number } from '../../lib/format';
+import { cn, money, number, percentOf } from '../../lib/format';
 import { useT } from '../../lib/i18n';
 import { Badge, ButtonLink, Modal } from '../../components/ui';
+import { Share } from '../../components/ItemName';
 
 /**
  * What sold of an item wholesale (whole packets) and retail (pieces), as the API counts it: the amount before the orders' discounts,
@@ -130,7 +131,15 @@ export function SalesByTypePanels({ sales, wholesaleHint, retailHint, withDiscou
     const total = sales.wholesale.net + sales.retail.net;
     const share = (amount: number) => (total > 0 ? amount / total : 0);
     const percent = (amount: number) => `${Math.round(share(amount) * 100)}%`;
-    const profit = (value?: number) => value !== undefined && <Line label={t('admin/catalog.sales.profit')}><span className="text-success">{money(value)}</span></Line>;
+    const profit = (sale: SalesByType['wholesale'] | SalesByType['retail']) =>
+        sale.profit !== undefined && (
+            <Line label={t('admin/catalog.sales.profit')}>
+                <span className="inline-flex items-baseline gap-1.5">
+                    <span className="text-success">{money(sale.profit)}</span>
+                    <Share value={percentOf(sale.profit, sale.net)} />
+                </span>
+            </Line>
+        );
     const amount = (sale: SalesByType['wholesale'] | SalesByType['retail']) => (
         <>
             <p className="text-2xl font-semibold tabular-nums">{money(sale.net)}</p>
@@ -141,8 +150,11 @@ export function SalesByTypePanels({ sales, wholesaleHint, retailHint, withDiscou
         withDiscount && (
             <Line label={t('admin/reports.item_details.discount')}>
                 {sale.discount > 0 ? (
-                    <span dir="ltr" className="text-muted">
-                        -{money(sale.discount)}
+                    <span className="inline-flex items-baseline gap-1.5">
+                        <span dir="ltr" className="text-muted">
+                            -{money(sale.discount)}
+                        </span>
+                        <Share value={percentOf(sale.discount, sale.amount)} />
                     </span>
                 ) : (
                     <span className="font-normal text-muted">{t('admin/reports.item_details.no_discount')}</span>
@@ -186,7 +198,7 @@ export function SalesByTypePanels({ sales, wholesaleHint, retailHint, withDiscou
                         </Line>
                         <Line label={t('admin/catalog.sales.orders')}>{number(sales.wholesale.orders)}</Line>
                         {discount(sales.wholesale)}
-                        {profit(sales.wholesale.profit)}
+                        {profit(sales.wholesale)}
                     </div>
                 </div>
                 <div className="rounded-xl border border-line p-4">
@@ -204,7 +216,7 @@ export function SalesByTypePanels({ sales, wholesaleHint, retailHint, withDiscou
                         </Line>
                         <Line label={t('admin/catalog.sales.orders')}>{number(sales.retail.orders)}</Line>
                         {discount(sales.retail)}
-                        {profit(sales.retail.profit)}
+                        {profit(sales.retail)}
                     </div>
                 </div>
             </div>

@@ -8,6 +8,7 @@ import { Button, Empty, Modal, Skeleton } from '../../components/ui';
 import { PageHeader } from '../../components/PageHeader';
 import { QueryError } from '../../pages/NotFound';
 import { columnLabel, PeriodBar, ReportTable, TotalCards, useReport, useReportParams, type ReportPayload } from './shared';
+import { ItemName } from '../../components/ItemName';
 
 interface PurchaseRow {
     supplier_id: number;
@@ -17,7 +18,7 @@ interface PurchaseRow {
 
 interface SupplierItems {
     heading: string;
-    items: { name: string; quantity: number; amount: number }[];
+    items: { name: string; image_url: string | null; quantity: number; amount: number }[];
     total: number;
     total_text: string;
 }
@@ -67,7 +68,9 @@ function SupplierItemsModal({ supplier, period, onClose }: { supplier: PurchaseR
                         <tbody>
                             {data.items.map((item, index) => (
                                 <tr key={index} className="border-b border-line">
-                                    <td className="px-3 py-2">{item.name}</td>
+                                    <td className="px-3 py-2">
+                                        <ItemName name={item.name} imageUrl={item.image_url} />
+                                    </td>
                                     <td className="px-3 py-2 text-end tabular-nums">{number(item.quantity)}</td>
                                     <td className="px-3 py-2 text-end tabular-nums">{number(item.amount)}</td>
                                 </tr>

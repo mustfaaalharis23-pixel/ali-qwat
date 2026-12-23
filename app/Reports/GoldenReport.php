@@ -18,7 +18,8 @@ use Illuminate\Support\Collection;
  * kept once and says which lists it came from, so the report is the items themselves, never the same item twice.
  *
  * Every item is then shown from the highest profit down, with what it sold, how much of the period's sales it is,
- * what it earned, and its own profit margin, so a big seller that earns little is as visible as a small seller that
+ * what it earned, and its own profit margin (of what it came to after the discounts, as everywhere), so a big seller that
+ * earns little is as visible as a small seller that
  * The table itself ends with one quiet line under the items: the profit of the whole period, how much of it these
  * items are — the answer the report is for — and the sales beside them in small letters.
  *
@@ -86,7 +87,7 @@ class GoldenReport extends Report
         $this->periodProfit = Order::salesProfit($period);
 
         $chosenLists = $this->chosenLists($sales);
-        $items = Item::withTrashed()->whereIn('id', $sales->pluck('item_id'))->get(['id', 'name', 'pieces_per_packet'])->keyBy('id');
+        $items = Item::withTrashed()->whereIn('id', $sales->pluck('item_id'))->get(['id', 'name', 'image', 'pieces_per_packet'])->keyBy('id');
 
         return $sales
             ->filter(fn (object $item): bool => isset($chosenLists[$item->item_id]))
@@ -95,13 +96,15 @@ class GoldenReport extends Report
             ->map(fn (object $item, int $index): array => [
                 'rank' => $index + 1,
                 'item' => (string) $items[$item->item_id]->name,
+                'image_url' => $items[$item->item_id]->imageUrl(),
                 'lists' => $this->listLabels($chosenLists[$item->item_id]),
                 'quantity' => (float) $item->sold_quantity,
                 'packets' => $items[$item->item_id]->soldPackets((float) $item->sold_pieces),
                 'amount' => (float) $item->sold_amount,
                 'sales_share' => $this->share((float) $item->sold_amount, $this->periodSales),
                 'profit' => (float) $item->profit,
-                'margin' => $this->share((float) $item->profit, (float) $item->sold_amount),
+                'net' => $net = (float) $item->sold_amount - (float) $item->discount,
+                'margin' => $this->share((float) $item->profit, $net),
                 'profit_share' => $this->share((float) $item->profit, $this->periodProfit),
             ])
             ->all();
@@ -133,7 +136,7 @@ class GoldenReport extends Report
             'period_sales' => $periodSales,
             'items_sales' => $sales,
             'sales_share' => $this->share($sales, $periodSales),
-            'items_margin' => $this->share($profit, $sales),
+            'items_margin' => $this->share($profit, (float) collect($rows)->sum('net')),
         ];
     }
 
@@ -175,7 +178,7 @@ class GoldenReport extends Report
             ->whereNotNull('item_id')
             ->whereHas('order', fn (Builder $query): Builder => $period->applyTo($query, 'date'))
             ->toBase()
-            ->selectRaw('item_id, sum(quantity) as sold_quantity, sum(pieces) as sold_pieces, sum(total_price) as sold_amount, sum(profit) as profit')
+            ->selectRaw('item_id, sum(quantity) as sold_quantity, sum(pieces) as sold_pieces, sum(total_price) as sold_amount, sum(discount) as discount, sum(profit) as profit')
             ->groupBy('item_id')
             ->get();
     }

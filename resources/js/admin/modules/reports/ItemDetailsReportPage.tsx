@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Banknote, ChartPie, Hash, Layers, PackageSearch, Percent, ShoppingBag, Tag, TrendingUp } from 'lucide-react';
-import { cn, money, number } from '../../lib/format';
+import { cn, money, number, percentOf } from '../../lib/format';
 import { useT } from '../../lib/i18n';
 import { Badge, Card, CardHeader, Empty, Field, Tabs } from '../../components/ui';
 import { PageHeader } from '../../components/PageHeader';
@@ -10,6 +10,7 @@ import { QueryError } from '../../pages/NotFound';
 import { ItemThumb } from '../catalog/ItemsPage';
 import { SalesByTypePanels, StockModal, stockLine, type SalesByType, type StockBreakdown } from '../catalog/ItemSales';
 import { columnLabel, PeriodBar, ReportTable, useReport, useReportParams, type ReportPayload } from './shared';
+import { ProfitCell, Share } from '../../components/ItemName';
 
 interface LineRow {
     order: number;
@@ -24,9 +25,13 @@ interface LineRow {
     amount: number;
     /** The line's share of its order's discount. */
     discount: number;
+    /** The discount ÷ what the line came to before it. */
+    discount_percentage: number;
     /** What the line came to after its discount. */
     net: number;
     profit?: number;
+    /** The profit ÷ what the line came to after its discount, for who may see the cost. */
+    profit_margin_percentage?: number;
 }
 
 interface ReportItem {
@@ -103,6 +108,9 @@ export function ItemDetailsReportPage() {
     );
     const hasProfit = summary?.wholesale.profit !== undefined;
     const discount = summary ? summary.wholesale.discount + summary.retail.discount : 0;
+    const before = summary ? summary.wholesale.amount + summary.retail.amount : 0;
+    const net = summary ? summary.wholesale.net + summary.retail.net : 0;
+    const profit = summary ? (summary.wholesale.profit ?? 0) + (summary.retail.profit ?? 0) : 0;
     const rows = (data?.rows ?? []).filter((row) => saleType === 'all' || row.sale_type_value === saleType);
     const counts = { wholesale: data?.rows.filter((row) => row.sale_type_value === 'wholesale').length ?? 0, retail: data?.rows.filter((row) => row.sale_type_value === 'retail').length ?? 0 };
 
@@ -117,6 +125,7 @@ export function ItemDetailsReportPage() {
                             endpoint="/options/all-items"
                             value={itemId ? Number(itemId) : null}
                             initialLabel={item?.name}
+                            initialImageUrl={item ? item.image_url : undefined}
                             placeholder={label('choose_item')}
                             onChange={(value) => update({ item_id: value === null ? null : String(value) })}
                         />
@@ -158,19 +167,33 @@ export function ItemDetailsReportPage() {
 
                     {summary && (
                         <div className={cn('grid grid-cols-1 gap-4 sm:grid-cols-2', hasProfit ? 'lg:grid-cols-3 xl:grid-cols-5' : 'lg:grid-cols-4')}>
-                            <Kpi icon={<Banknote />} label={`${label('sales')} · ${label('net_hint')}`} value={money(summary.wholesale.net + summary.retail.net)} split={both(money(summary.wholesale.net), money(summary.retail.net))} />
+                            <Kpi icon={<Banknote />} label={`${label('sales')} · ${label('net_hint')}`} value={money(net)} split={both(money(summary.wholesale.net), money(summary.retail.net))} />
                             <Kpi
                                 icon={<Percent />}
                                 label={label('discount')}
-                                value={discount > 0 ? <span dir="ltr">-{money(discount)}</span> : money(0)}
-                                split={discount > 0 ? label('before_discount', { amount: money(summary.wholesale.amount + summary.retail.amount) }) : label('no_discount')}
+                                value={
+                                    discount > 0 ? (
+                                        <span className="inline-flex items-baseline gap-2">
+                                            <span dir="ltr">-{money(discount)}</span>
+                                            <Share value={percentOf(discount, before)} size="lg" />
+                                        </span>
+                                    ) : (
+                                        money(0)
+                                    )
+                                }
+                                split={discount > 0 ? label('before_discount', { amount: money(before) }) : label('no_discount')}
                             />
                             {hasProfit && (
                                 <Kpi
                                     icon={<TrendingUp />}
                                     label={label('profit')}
                                     tone="success"
-                                    value={money((summary.wholesale.profit ?? 0) + (summary.retail.profit ?? 0))}
+                                    value={
+                                        <span className="inline-flex items-baseline gap-2">
+                                            {money(profit)}
+                                            <Share value={percentOf(profit, net)} size="lg" />
+                                        </span>
+                                    }
                                     split={both(money(summary.wholesale.profit), money(summary.retail.profit))}
                                 />
                             )}
@@ -280,11 +303,19 @@ export function ItemDetailsReportPage() {
                                         label: columnLabel(data, 'discount', t('filament/reports/item_details.columns.discount')),
                                         numeric: true,
                                         className: 'text-muted',
-                                        render: (row) => (row.discount > 0 ? <span dir="ltr">-{money(row.discount)}</span> : '—'),
+                                        render: (row) =>
+                                            row.discount > 0 ? (
+                                                <span className="inline-flex items-baseline gap-1.5">
+                                                    <span dir="ltr">-{money(row.discount)}</span>
+                                                    <Share value={row.discount_percentage} />
+                                                </span>
+                                            ) : (
+                                                '—'
+                                            ),
                                     },
                                     { name: 'net', label: columnLabel(data, 'net', t('filament/reports/item_details.columns.net')), numeric: true, className: 'font-semibold', render: (row) => money(row.net) },
                                     ...(data?.columns.some((column) => column.name === 'profit')
-                                        ? [{ name: 'profit', label: columnLabel(data, 'profit', t('filament/reports/item_details.columns.profit')), numeric: true, className: 'text-success', render: (row: LineRow) => money(row.profit) }]
+                                        ? [{ name: 'profit', label: columnLabel(data, 'profit', t('filament/reports/item_details.columns.profit')), numeric: true, render: (row: LineRow) => <ProfitCell profit={row.profit} margin={row.profit_margin_percentage} asMoney /> }]
                                         : []),
                                 ]}
                             />

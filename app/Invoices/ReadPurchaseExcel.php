@@ -701,7 +701,7 @@ class ReadPurchaseExcel
             $issues[] = $this->issue('packet_differs_from_item', self::ERROR, ['file' => $packet, 'item' => $item->pieces_per_packet], $row);
         }
 
-        return ['id' => $item->id, 'name' => $item->name, 'specific_description_id' => $item->specificDescription->id];
+        return ['id' => $item->id, 'name' => $item->name, 'specific_description_id' => $item->specificDescription->id, 'image_url' => $item->imageUrl()];
     }
 
     /**

@@ -26,7 +26,7 @@ class BatchController extends Controller
 
         $batches = $this->listRecords(
             Batch::query()
-                ->with(['item:id,name', 'invoice:id,date,status', 'lensPower:id,value', 'colors.color:id,name'])
+                ->with(['item:id,name,image', 'invoice:id,date,status', 'lensPower:id,value', 'colors.color:id,name'])
                 ->when($request->integer('item_id'), fn (Builder $query, int $itemId): Builder => $query->where('item_id', $itemId))
                 ->when($request->integer('lens_power_id'), fn (Builder $query, int $powerId): Builder => $query->where('lens_power_id', $powerId)),
             $request,

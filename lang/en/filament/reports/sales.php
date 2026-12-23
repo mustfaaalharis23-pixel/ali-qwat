@@ -5,6 +5,7 @@ return [
     'columns' => [
         'day' => 'Day',
         'total' => 'Total',
+        'profit' => 'Profit',
     ],
     'totals' => [
         'cash' => 'Total cash sales',

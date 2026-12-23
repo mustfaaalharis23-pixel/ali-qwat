@@ -9,16 +9,18 @@ import { Badge, Button, ButtonLink, Card, CardBody, CardHeader, DescriptionList,
 import { PageHeader } from '../../components/PageHeader';
 import { useRecordActions } from '../../components/RecordActions';
 import { QueryError } from '../../pages/NotFound';
+import { ItemName, Share } from '../../components/ItemName';
 import { PayDebtModal } from './PayDebtModal';
 import { EnumBadgeView, PrintMenu } from './shared';
 import type { OrderDetails } from './types';
 import { AuditsSection } from '../system/AuditsPanel';
 
-function Amount({ label, value, tone }: { label: ReactNode; value: number; tone?: 'accent' | 'success' | 'danger' }) {
+function Amount({ label, value, tone, hint }: { label: ReactNode; value: number; tone?: 'accent' | 'success' | 'danger'; hint?: ReactNode }) {
     return (
         <div className="rounded-xl border border-line p-4">
             <p className="text-xs font-medium text-muted">{label}</p>
             <p className={cn('mt-1.5 text-xl font-semibold tracking-tight tabular-nums', tone === 'accent' && 'text-accent', tone === 'success' && 'text-success', tone === 'danger' && 'text-danger')}>{money(value)}</p>
+            {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
         </div>
     );
 }
@@ -117,13 +119,35 @@ export function OrderPage() {
                             <Amount label={field('total_amount')} value={order.total_amount} tone="accent" />
                             <Amount label={field('paid_amount')} value={order.paid_amount} tone="success" />
                             <Amount label={field('remaining')} value={order.remaining} tone={order.remaining > 0 ? 'danger' : 'success'} />
-                            {seesCost && order.profit !== null && <Amount label={field('profit')} value={order.profit} tone="success" />}
+                            {seesCost && order.profit !== null && (
+                                <Amount
+                                    label={field('profit')}
+                                    value={order.profit}
+                                    tone="success"
+                                    hint={
+                                        <>
+                                            {t('admin/reports.margin.label')} <Share value={order.profit_margin_percentage} size="md" />
+                                        </>
+                                    }
+                                />
+                            )}
                         </div>
                         <DescriptionList
                             columns={4}
                             items={[
                                 { label: field('amount'), value: <span className="tabular-nums">{number(order.amount)}</span> },
-                                { label: field('discount'), value: <span className="text-danger tabular-nums">{number(order.discount)}</span>, hidden: order.discount <= 0.0001 },
+                                {
+                                    label: field('discount'),
+                                    value: (
+                                        <span className="inline-flex items-baseline gap-1.5">
+                                            <span dir="ltr" className="tabular-nums">
+                                                -{number(order.discount)}
+                                            </span>
+                                            <Share value={order.discount_percentage} />
+                                        </span>
+                                    ),
+                                    hidden: order.discount <= 0.0001,
+                                },
                                 { label: field('down_payment'), value: order.down_payment ? number(order.down_payment) : '-' },
                                 { label: field('weekly_payment'), value: order.weekly_payment ? number(order.weekly_payment) : '-' },
                                 { label: field('total_cost'), value: number(order.total_cost), hidden: !seesCost },
@@ -167,9 +191,9 @@ export function OrderPage() {
                                 {order.lines.map((line) => (
                                     <tr key={line.id} className="border-b border-line last:border-0">
                                         <td className="px-4 py-3">
-                                            <p className="font-medium">{line.item?.name ?? '—'}</p>
+                                            <ItemName name={line.item?.name ?? '—'} imageUrl={line.item?.image_url} to={line.item ? `/items/${line.item.id}` : undefined} pictureClassName="size-10" />
                                             {(line.power !== null || line.colors.length > 0) && (
-                                                <div className="mt-1 flex flex-wrap gap-1">
+                                                <div className="mt-1.5 flex flex-wrap gap-1 ps-12.5">
                                                     {line.power !== null && <Badge tone="info">{t('filament/resources/purchase_invoice.lines_below.power', { value: line.power })}</Badge>}
                                                     {line.colors.length > 0 && (
                                                         <Badge>
@@ -190,7 +214,14 @@ export function OrderPage() {
                                         <td className="px-4 py-3 text-end tabular-nums">{number(line.price)}</td>
                                         <td className="px-4 py-3 text-end font-medium tabular-nums">{number(line.total_price)}</td>
                                         {seesCost && <td className="px-4 py-3 text-end tabular-nums">{number(line.cost_price)}</td>}
-                                        {seesCost && <td className="px-4 py-3 text-end text-success tabular-nums">{number(line.profit)}</td>}
+                                        {seesCost && (
+                                            <td className="px-4 py-3 text-end tabular-nums">
+                                                <span className="text-success">{number(line.profit)}</span>
+                                                <p>
+                                                    <Share value={line.profit_margin_percentage} />
+                                                </p>
+                                            </td>
+                                        )}
                                     </tr>
                                 ))}
                             </tbody>
@@ -209,7 +240,14 @@ export function OrderPage() {
                                         <td />
                                         <td className="px-4 py-3 text-end tabular-nums">{number(totals.price)}</td>
                                         {seesCost && <td />}
-                                        {seesCost && <td className="px-4 py-3 text-end text-success tabular-nums">{number(totals.profit)}</td>}
+                                        {seesCost && (
+                                            <td className="px-4 py-3 text-end tabular-nums">
+                                                <span className="text-success">{number(totals.profit)}</span>
+                                                <p>
+                                                    <Share value={order.profit_margin_percentage} />
+                                                </p>
+                                            </td>
+                                        )}
                                     </tr>
                                     {discounted && (
                                         <>
@@ -217,8 +255,11 @@ export function OrderPage() {
                                                 <td className="px-4 py-2.5 text-muted" colSpan={3}>
                                                     {t('filament/resources/order.checkout.discount_value')}
                                                 </td>
-                                                <td className="px-4 py-2.5 text-end text-danger tabular-nums">
-                                                    <span dir="ltr">-{number(order.discount)}</span>
+                                                <td className="px-4 py-2.5 text-end tabular-nums">
+                                                    <span className="inline-flex items-baseline gap-1.5">
+                                                        <span dir="ltr">-{number(order.discount)}</span>
+                                                        <Share value={order.discount_percentage} />
+                                                    </span>
                                                 </td>
                                                 {seesCost && <td colSpan={2} />}
                                             </tr>

@@ -5,10 +5,11 @@ import { Badge, toneOf } from '../../components/ui';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { SearchSelect } from '../../components/SearchSelect';
+import { ItemName } from '../../components/ItemName';
 
 interface BatchRow {
     id: number;
-    item: { id: number; name: string } | null;
+    item: { id: number; name: string; image_url: string | null } | null;
     lens_power: string | null;
     colors: { color: string | null; pieces: number }[];
     invoice_id: number;
@@ -52,9 +53,7 @@ export function BatchesTable({ itemId, stateKey }: { itemId?: number; stateKey?:
             hidden: itemId !== undefined,
             cell: (batch) =>
                 batch.item ? (
-                    <Link to={`/items/${batch.item.id}`} className="font-medium hover:text-accent">
-                        {batch.item.name}
-                    </Link>
+                    <ItemName name={batch.item.name} imageUrl={batch.item.image_url} to={`/items/${batch.item.id}`} />
                 ) : (
                     '—'
                 ),

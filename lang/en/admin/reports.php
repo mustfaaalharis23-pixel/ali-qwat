@@ -58,4 +58,7 @@ return [
         'sales' => 'Sales',
         'profit' => 'Profit',
     ],
+    'margin' => [
+        'label' => 'Margin',
+    ],
 ];

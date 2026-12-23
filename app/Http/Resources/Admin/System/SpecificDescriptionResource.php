@@ -29,7 +29,7 @@ class SpecificDescriptionResource extends JsonResource
                 'type' => EnumValue::of($this->generalDescription->type),
                 'is_purchases_description' => (bool) $this->generalDescription->is_purchases_description,
             ],
-            'item' => $this->item === null ? null : ['id' => $this->item->id, 'name' => $this->item->name],
+            'item' => $this->item === null ? null : ['id' => $this->item->id, 'name' => $this->item->name, 'image_url' => $this->item->imageUrl()],
             'is_item_description' => $this->item_id !== null,
             'transfer_type' => EnumValue::of($this->transfer_type),
             'created_at' => $this->created_at?->toIso8601String(),

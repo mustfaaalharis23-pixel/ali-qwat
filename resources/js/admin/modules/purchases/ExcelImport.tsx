@@ -8,6 +8,7 @@ import { ExcelTemplateDownload } from '../../components/ExcelTemplateDownload';
 import { Badge, Button, Modal, toast } from '../../components/ui';
 import { SearchSelect } from '../../components/SearchSelect';
 import { yuan } from './shared';
+import { ItemPicture } from '../../components/ItemName';
 
 type Level = 'error' | 'warning';
 
@@ -22,7 +23,7 @@ interface ExcelIssue {
 interface ExcelLine {
     code: string;
     rows: number[];
-    item: { id: number; name: string; specific_description_id: number | null } | null;
+    item: { id: number; name: string; image_url: string | null; specific_description_id: number | null } | null;
     packets: number | null;
     pieces_per_packet: number | null;
     boxes_per_carton: number | null;
@@ -71,6 +72,8 @@ export interface ImportedLine {
 interface Choice {
     id: number;
     label: string;
+    /** The picture of a chosen item; colors have none. */
+    image_url?: string | null;
 }
 
 const ITEM_ISSUES = ['item_not_found', 'item_ambiguous', 'missing_item_code'];
@@ -314,7 +317,7 @@ function ExcelReview({ name, result, onClose, onFill }: { name: string; result: 
                                             setItems((current) => {
                                                 const next = { ...current };
                                                 if (value === null || !option) delete next[key];
-                                                else next[key] = { id: Number(value), label: option.label };
+                                                else next[key] = { id: Number(value), label: option.label, image_url: option.image_url };
                                                 return next;
                                             })
                                         }
@@ -353,7 +356,14 @@ function ExcelReview({ name, result, onClose, onFill }: { name: string; result: 
                 <Section title={`${label('lines')} (${result.lines.length})`}>
                     <div className="grid gap-3 lg:grid-cols-2">
                         {result.lines.map((line, index) => (
-                            <LineReview key={`${line.code}-${index}`} line={line} issues={openIssues(line)} item={items[itemKey(line)]?.label ?? line.item?.name ?? null} colors={colors} />
+                            <LineReview
+                                key={`${line.code}-${index}`}
+                                line={line}
+                                issues={openIssues(line)}
+                                item={items[itemKey(line)]?.label ?? line.item?.name ?? null}
+                                picture={items[itemKey(line)] ? items[itemKey(line)].image_url : line.item?.image_url}
+                                colors={colors}
+                            />
                         ))}
                     </div>
                 </Section>
@@ -442,7 +452,7 @@ function ChoiceRow({ name, chosen, children }: { name: string; chosen: boolean; 
 }
 
 /** One line of the file: its item, its numbers, its colors and powers, and what is still wrong in it. */
-function LineReview({ line, issues, item, colors }: { line: ExcelLine; issues: ExcelIssue[]; item: string | null; colors: Record<string, Choice> }) {
+function LineReview({ line, issues, item, picture, colors }: { line: ExcelLine; issues: ExcelIssue[]; item: string | null; picture?: string | null; colors: Record<string, Choice> }) {
     const t = useT();
     const label = (key: string, replace?: Record<string, string | number>) => t(`admin/purchases.excel.${key}`, replace);
     const errors = issues.filter((issue) => issue.level === 'error').length;
@@ -459,7 +469,9 @@ function LineReview({ line, issues, item, colors }: { line: ExcelLine; issues: E
     return (
         <div className={cn('rounded-xl border p-3.5', errors > 0 ? 'border-danger/40' : issues.length > 0 ? 'border-warning/50' : 'border-line')}>
             <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
+                <div className="flex min-w-0 items-start gap-2.5">
+                    {item && <ItemPicture url={picture} className="size-10" />}
+                    <div className="min-w-0">
                     <p className="flex items-center gap-2">
                         <span className="font-semibold" dir="ltr">
                             {line.code || '—'}
@@ -467,6 +479,7 @@ function LineReview({ line, issues, item, colors }: { line: ExcelLine; issues: E
                         <span className="text-xs text-muted">{label('rows_label', { rows: `⁦${rowsText(line.rows)}⁩` })}</span>
                     </p>
                     <p className={cn('mt-0.5 truncate text-sm', item ? 'text-ink' : 'text-danger')}>{item ?? label('not_chosen')}</p>
+                    </div>
                 </div>
                 {errors > 0 ? (
                     <Badge tone="danger" icon={<CircleX />}>

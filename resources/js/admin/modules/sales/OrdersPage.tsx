@@ -11,6 +11,7 @@ import { EnumBadgeView } from './shared';
 import { useSalesAbilities } from './useSalesAbilities';
 import { useBulkActions } from './BulkActions';
 import type { OrderRow } from './types';
+import { Share } from '../../components/ItemName';
 
 /** The orders list (the panel's OrdersTable): newest first, searched by the customer, filtered by the customer and the payment type. */
 export function OrdersPage() {
@@ -99,7 +100,19 @@ export function OrdersPage() {
                         cell: (order) => <span className={order.remaining > 0 ? 'text-danger tabular-nums' : 'tabular-nums'}>{number(order.remaining)}</span>,
                     },
                     { key: 'total_cost', header: field('total_cost'), sortable: true, align: 'end', cell: (order) => number(order.total_cost), hidden: !abilities?.see_cost },
-                    { key: 'profit', header: field('profit'), sortable: true, align: 'end', cell: (order) => <span className="text-success tabular-nums">{number(order.profit)}</span>, hidden: !abilities?.see_cost },
+                    {
+                        key: 'profit',
+                        header: field('profit'),
+                        sortable: true,
+                        align: 'end',
+                        cell: (order) => (
+                            <span className="inline-flex items-baseline gap-1.5">
+                                <span className="text-success tabular-nums">{number(order.profit)}</span>
+                                <Share value={order.profit_margin_percentage} />
+                            </span>
+                        ),
+                        hidden: !abilities?.see_cost,
+                    },
                     { key: 'cashier', header: field('cashier_id'), cell: (order) => order.cashier ?? '—' },
                 ]}
                 rowActions={(order) => [
