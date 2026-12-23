@@ -16,6 +16,7 @@ import { SearchSelect, type SearchOption } from '../../components/SearchSelect';
 import type { Abilities } from '../../components/RecordActions';
 import { QueryError } from '../../pages/NotFound';
 import { BulkActions, EnumBadge, Notice, RecordHeaderActions, RecordTabs, Section, Segmented, useInvoiceTypes, useIsSuper, useRowMenu, type EnumValue } from './shared';
+import { periodFilter } from '../../components/listOptions';
 
 interface Line {
     id: number;
@@ -104,6 +105,7 @@ export function GeneralInvoicesPage() {
                 filters={[
                     { key: 'type', label: t('filament/resources/invoice.fields.type'), options: types },
                     { key: 'general_description_id', label: t('filament/resources/invoice.fields.general_description_id'), options: (descriptions?.data ?? []).map((option) => ({ value: option.value, label: option.label })) },
+                    periodFilter(t),
                 ]}
                 toolbar={(response) =>
                     (response?.can as { create?: boolean } | undefined)?.create && (

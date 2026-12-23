@@ -22,6 +22,7 @@ use App\Models\Item;
 use App\Models\Payoff;
 use App\Models\Supplier;
 use Closure;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -50,15 +51,37 @@ class SupplierController extends Controller
         'items_count' => SupplierItemsCountMetric::class,
     ];
 
+    /**
+     * The suppliers list. Besides its columns it is sorted by what was bought from each supplier inside ?filter[period]= (all
+     * the time when none), by what is owed to it, and by what its items sold and, for who may see the cost, earned; and it is
+     * filtered by whether something is owed to it (?filter[debt]=with|without).
+     */
     public function index(Request $request): AnonymousResourceCollection
     {
         Gate::authorize('viewAny', Supplier::class);
 
+        $seesCost = Gate::allows('viewCostPrice', Item::class);
+
         $suppliers = $this->listRecords(
-            Supplier::query(),
+            Supplier::withFigures(Supplier::query(), $this->listPeriod($request), $seesCost),
             $request,
             searchable: ['id', 'name_ar', 'name_zh', 'email'],
-            sortable: ['id' => 'id', 'name_ar' => 'name_ar', 'name_zh' => 'name_zh'],
+            sortable: [
+                'id' => 'id',
+                'name_ar' => 'name_ar',
+                'name_zh' => 'name_zh',
+                'purchases_amount' => 'purchases_amount',
+                'debt' => 'debt',
+                'items_sales_amount' => 'items_sales_amount',
+                ...($seesCost ? ['items_profit' => 'items_profit'] : []),
+            ],
+            filters: [
+                'debt' => fn (Builder $query, string $value) => match ($value) {
+                    'with' => $query->whereHas('invoices', fn (Builder $invoices): Builder => $invoices->debts()),
+                    'without' => $query->whereDoesntHave('invoices', fn (Builder $invoices): Builder => $invoices->debts()),
+                    default => $query,
+                },
+            ],
             defaultSort: ['column' => 'id', 'direction' => 'desc'],
         );
 

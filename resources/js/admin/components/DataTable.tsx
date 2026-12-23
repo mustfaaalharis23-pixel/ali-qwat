@@ -19,6 +19,22 @@ export interface Column<T> {
     defaultHidden?: boolean;
     /** Shown in the table view only, for a detail the cards leave out. */
     cardHidden?: boolean;
+    /** Shown only while the list is in this state, such as a figure shown while the list is sorted by it. */
+    onlyWhen?: (state: ListState) => boolean;
+}
+
+/** What a list is showing now: its sort and the values of its filters (an empty string when a filter is not chosen). */
+export interface ListState {
+    sort: string;
+    direction: 'asc' | 'desc';
+    filters: Record<string, string>;
+}
+
+/** One ready sort of a list's «sort by» choice, such as the most sold first. */
+export interface SortOption {
+    column: string;
+    direction: 'asc' | 'desc';
+    label: string;
 }
 
 export interface Filter {
@@ -38,6 +54,8 @@ interface DataTableProps<T> {
     endpoint: string;
     columns: Column<T>[];
     filters?: Filter[];
+    /** The ready sorts of the «sort by» choice, beside the filters. */
+    sorts?: SortOption[];
     searchable?: boolean;
     showColumnPicker?: boolean;
     /** Shows the deleted-records filter (with or only the deleted ones). */
@@ -75,6 +93,7 @@ export function DataTable<T extends { id?: number | string }>({
     endpoint,
     columns,
     filters = [],
+    sorts = [],
     searchable = true,
     showColumnPicker = true,
     trashed = false,
@@ -193,7 +212,14 @@ export function DataTable<T extends { id?: number | string }>({
             }
             return next;
         });
-    const availableColumns = useMemo(() => columns.filter((column) => !column.hidden), [columns]);
+    const listState: ListState = { sort: state.sort, direction: state.direction, filters: state.filters };
+    const stateSignature = JSON.stringify(listState);
+    const availableColumns = useMemo(
+        () => columns.filter((column) => !column.hidden && (!column.onlyWhen || column.onlyWhen(listState))),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [columns, stateSignature],
+    );
+    const readySort = sorts.find((option) => option.column === state.sort && option.direction === state.direction);
     const visibleColumns = useMemo(
         () => showColumnPicker ? availableColumns.filter((column) => !hiddenKeys.includes(column.key)) : availableColumns,
         [availableColumns, hiddenKeys, showColumnPicker],
@@ -311,7 +337,7 @@ export function DataTable<T extends { id?: number | string }>({
 
     return (
         <div className={cn('card animate-in overflow-hidden', className)}>
-            {(searchable || filters.length > 0 || trashed || toolbar || hasSelectionActions) && (
+            {(searchable || filters.length > 0 || sorts.length > 0 || trashed || toolbar || hasSelectionActions) && (
                 <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2.5">
                     {searchable && (
                         <div className="relative min-w-48 flex-1 sm:max-w-72">
@@ -329,6 +355,19 @@ export function DataTable<T extends { id?: number | string }>({
                             className={cn('h-8.5 w-auto max-w-56 text-[13px]', state.filters[filter.key] && 'border-accent/40 bg-accent-soft text-accent')}
                         />
                     ))}
+                    {sorts.length > 0 && (
+                        <Select
+                            value={readySort ? `${readySort.column}:${readySort.direction}` : ''}
+                            onChange={(event) => {
+                                const [column, direction] = event.target.value.split(':');
+                                update(column ? { sort: column, direction } : { sort: null, direction: null });
+                            }}
+                            options={sorts.map((option) => ({ value: `${option.column}:${option.direction}`, label: `${t('admin.table.sort_by')}: ${option.label}` }))}
+                            placeholder={t('admin.table.sort_default')}
+                            aria-label={t('admin.table.sort_by')}
+                            className={cn('h-8.5 w-auto max-w-64 text-[13px]', readySort && 'border-accent/40 bg-accent-soft text-accent')}
+                        />
+                    )}
                     {trashed && (
                         <Select
                             value={state.trashed}

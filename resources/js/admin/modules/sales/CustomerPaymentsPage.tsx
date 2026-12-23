@@ -99,6 +99,7 @@ function PaymentsTab() {
     const [customerId, setCustomerId] = useParam(search, 'p_customer');
     const [from, setFrom] = useParam(search, 'p_from');
     const [until, setUntil] = useParam(search, 'p_until');
+    const [holderId, setHolderId] = useParam(search, 'p_holder');
     const [viewing, setViewing] = useState<number | null>(null);
     const actions = useRecordActions<CustomerPayment>('/customer-payments', { label: (payment) => `#${payment.id}` });
     const field = (name: string) => t(`filament/resources/customer_payment.fields.${name}`);
@@ -108,12 +109,25 @@ function PaymentsTab() {
             <DataTable<CustomerPayment>
                 endpoint="/customer-payments"
                 trashed
-                query={{ customer_id: customerId, from, until }}
+                query={{ customer_id: customerId, from, until, filter: { holder_id: holderId || undefined } }}
                 defaultSort={{ column: 'date', direction: 'desc' }}
+                filters={[
+                    {
+                        key: 'held',
+                        label: t('admin/lists.payments.filters.held'),
+                        options: [
+                            { value: 'held', label: t('admin/lists.payments.filters.held_only') },
+                            { value: 'transferred', label: t('admin/lists.payments.filters.transferred') },
+                        ],
+                    },
+                ]}
                 toolbar={
                     <div className="flex flex-wrap items-center gap-2">
                         <div className="w-52">
                             <SearchSelect endpoint="/options/customers" value={customerId ? Number(customerId) : null} onChange={(value) => setCustomerId(value)} placeholder={field('customer_id')} />
+                        </div>
+                        <div className="w-44">
+                            <SearchSelect endpoint="/options/users" value={holderId ? Number(holderId) : null} onChange={(value) => setHolderId(value)} placeholder={t('admin/lists.payments.filters.holder')} />
                         </div>
                         <DateInput className="h-9 w-auto" value={from} onChange={(picked) => setFrom(picked)} aria-label={t('filament/resources/customer_payment.filters.from')} title={t('filament/resources/customer_payment.filters.from')} />
                         <DateInput className="h-9 w-auto" value={until} onChange={(picked) => setUntil(picked)} aria-label={t('filament/resources/customer_payment.filters.until')} title={t('filament/resources/customer_payment.filters.until')} />

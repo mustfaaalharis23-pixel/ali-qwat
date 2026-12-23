@@ -19,6 +19,7 @@ use App\Metrics\Cards\Customers\CustomerSalesMetric;
 use App\Metrics\Cards\Customers\CustomerTotalMetric;
 use App\Models\Customer;
 use App\Models\CustomerPayment;
+use App\Orders\WeeklyPaymentReminders;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -51,18 +52,47 @@ class CustomerController extends Controller
         'last_order' => CustomerLastOrderMetric::class,
     ];
 
+    /** The days a customer may have not bought for, in the inactive filter of the list. */
+    private const INACTIVE_DAYS = [30, 60, 90];
+
+    /**
+     * The customers list. Besides its columns it is sorted by what each customer bought inside ?filter[period]= (all the time
+     * when none), by its orders, for who may see the cost by its profit, by its debt, and by its last order; and it is filtered
+     * by its debt (?filter[debt]=with|without), by its late weekly payments (?filter[late]=1), and by having bought before but
+     * not in the last 30, 60, or 90 days (?filter[inactive]=).
+     */
     public function index(Request $request): AnonymousResourceCollection
     {
         Gate::authorize('viewAny', Customer::class);
 
+        $seesCost = SalesPayload::seesCost();
+
         $customers = $this->listRecords(
-            Customer::withDebt(Customer::query()),
+            Customer::withPurchases(Customer::withDebt(Customer::query()), $this->listPeriod($request), $seesCost),
             $request,
             searchable: ['id', 'name', 'phone', 'email'],
-            sortable: ['id' => 'id', 'name' => 'name', 'phone' => 'phone', 'debt' => 'open_debt'],
+            sortable: [
+                'id' => 'id',
+                'name' => 'name',
+                'phone' => 'phone',
+                'debt' => self::sortWithNothingLeast('open_debt'),
+                'purchases_amount' => 'purchases_amount',
+                'orders_count' => 'orders_count',
+                'last_order_date' => self::sortWithNothingLeast('last_order_date'),
+                ...($seesCost ? ['purchases_profit' => 'purchases_profit'] : []),
+            ],
             filters: [
                 'payment_type' => fn (Builder $query, string $value) => $query->where('payment_type', $value),
                 'is_invoice_by_invoice' => fn (Builder $query, string $value) => $query->where('is_invoice_by_invoice', filter_var($value, FILTER_VALIDATE_BOOLEAN)),
+                'debt' => fn (Builder $query, string $value) => match ($value) {
+                    'with' => $query->whereHas('orders', fn (Builder $orders): Builder => $orders->debts()),
+                    'without' => $query->whereDoesntHave('orders', fn (Builder $orders): Builder => $orders->debts()),
+                    default => $query,
+                },
+                'late' => fn (Builder $query) => $query->whereIn('id', (new WeeklyPaymentReminders)->lateOn(today())->pluck('customer.id')),
+                'inactive' => fn (Builder $query, string $value) => in_array((int) $value, self::INACTIVE_DAYS, true)
+                    ? $query->whereHas('orders')->whereDoesntHave('orders', fn (Builder $orders): Builder => $orders->where('date', '>=', today()->subDays((int) $value)))
+                    : $query,
             ],
         );
 

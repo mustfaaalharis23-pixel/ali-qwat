@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banknote, Building2, FileText, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { api } from '../../lib/api';
-import { number } from '../../lib/format';
+import { money, number, percentOf } from '../../lib/format';
 import { useCreateAnother, useForm, useSave } from '../../lib/form';
 import { useT } from '../../lib/i18n';
 import { CreateAnotherButton } from '../../components/CreateAnotherButton';
@@ -16,6 +16,9 @@ import { QueryError } from '../../pages/NotFound';
 import { FileField, SupplierPie, type PurchaseInvoiceRow } from './shared';
 import { usePurchaseInvoiceColumns } from './PurchaseInvoicesPage';
 import { AuditsPanel, useCanViewAudits } from '../system/AuditsPanel';
+import { ProfitCell } from '../../components/ItemName';
+import { largestFirst, periodFilter, showsFigure } from '../../components/listOptions';
+import { useSalesAbilities } from '../sales/useSalesAbilities';
 
 interface Supplier {
     id: number;
@@ -26,6 +29,11 @@ interface Supplier {
     contract: string | null;
     contract_url: string | null;
     notes: string | null;
+    /** What was bought from the supplier inside the list's period, what is owed to it, and what its items sold; on the list only. */
+    purchases_amount?: number;
+    debt?: number;
+    items_sales_amount?: number;
+    items_profit?: number;
     deleted_at: string | null;
     can: Abilities & { pay?: boolean };
 }
@@ -81,6 +89,7 @@ function PayDialog({ supplier, onClose }: { supplier: Supplier; onClose: () => v
 
 export function SuppliersPage() {
     const t = useT();
+    const abilities = useSalesAbilities();
     const navigate = useNavigate();
     const client = useQueryClient();
     const [paying, setPaying] = useState<Supplier | null>(null);
@@ -106,6 +115,23 @@ export function SuppliersPage() {
                 endpoint="/suppliers"
                 trashed
                 defaultSort={{ column: 'id', direction: 'desc' }}
+                filters={[
+                    periodFilter(t),
+                    {
+                        key: 'debt',
+                        label: t('admin/lists.suppliers.filters.debt'),
+                        options: [
+                            { value: 'with', label: t('admin/lists.suppliers.filters.with_debt') },
+                            { value: 'without', label: t('admin/lists.suppliers.filters.without_debt') },
+                        ],
+                    },
+                ]}
+                sorts={[
+                    largestFirst(t, 'suppliers', 'purchases_amount'),
+                    largestFirst(t, 'suppliers', 'debt'),
+                    largestFirst(t, 'suppliers', 'items_sales_amount'),
+                    ...(abilities?.see_cost ? [largestFirst(t, 'suppliers', 'items_profit')] : []),
+                ]}
                 toolbar={(response) =>
                     (response?.can as { create?: boolean } | undefined)?.create && (
                         <ButtonLink to="/suppliers/create" variant="primary" size="sm" icon={<Plus className="size-4" />}>
@@ -129,6 +155,39 @@ export function SuppliersPage() {
                     { key: 'name_zh', header: t(field('name_zh')), sortable: true, cell: (supplier) => supplier.name_zh ?? '—' },
                     { key: 'phone', header: t(field('phone')), cell: (supplier) => <span dir="ltr">{supplier.phone ?? '—'}</span> },
                     { key: 'email', header: t(field('email')), cell: (supplier) => supplier.email ?? '—' },
+                    {
+                        key: 'purchases_amount',
+                        header: t('admin/lists.suppliers.columns.purchases_amount'),
+                        sortable: true,
+                        align: 'end',
+                        onlyWhen: showsFigure('purchases_amount'),
+                        cell: (supplier) => <span className="font-semibold whitespace-nowrap tabular-nums">{money(supplier.purchases_amount, 'CNY')}</span>,
+                    },
+                    {
+                        key: 'debt',
+                        header: t('admin/lists.suppliers.columns.debt'),
+                        sortable: true,
+                        align: 'end',
+                        onlyWhen: (state) => state.sort === 'debt' || state.filters.debt === 'with',
+                        cell: (supplier) => <span className="font-medium whitespace-nowrap tabular-nums">{money(supplier.debt, 'CNY')}</span>,
+                    },
+                    {
+                        key: 'items_sales_amount',
+                        header: t('admin/lists.suppliers.columns.items_sales_amount'),
+                        sortable: true,
+                        align: 'end',
+                        onlyWhen: showsFigure('items_sales_amount'),
+                        cell: (supplier) => <span className="tabular-nums">{money(supplier.items_sales_amount)}</span>,
+                    },
+                    {
+                        key: 'items_profit',
+                        header: t('admin/lists.suppliers.columns.items_profit'),
+                        sortable: true,
+                        align: 'end',
+                        hidden: !abilities?.see_cost,
+                        onlyWhen: showsFigure('items_profit'),
+                        cell: (supplier) => <ProfitCell profit={supplier.items_profit} margin={supplier.items_profit !== undefined ? percentOf(supplier.items_profit, supplier.items_sales_amount ?? 0) : null} asMoney />,
+                    },
                 ]}
                 rowHref={(supplier) => `/suppliers/${supplier.id}`}
                 rowActions={(supplier) => [

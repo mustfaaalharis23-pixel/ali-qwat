@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Admin\Concerns;
 
+use App\Metrics\MetricRange;
+use App\Metrics\Period;
 use Closure;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
@@ -73,6 +75,32 @@ trait ListsRecords
         $query->orderBy($query->getModel()->getQualifiedKeyName(), $direction === 'desc' || ($defaultSort['direction'] ?? 'asc') === 'desc' ? 'desc' : 'asc');
 
         return $query->paginate(min(100, max(1, $request->integer('per_page') ?: 25)))->withQueryString();
+    }
+
+    /**
+     * The period a list counts its figures in, such as what each item sold: the range of ?filter[period]= (one of the metric
+     * ranges), or all the time when none is given.
+     */
+    protected function listPeriod(Request $request): Period
+    {
+        return (MetricRange::tryFrom((string) $request->input('filter.period', '')) ?? MetricRange::All)->period();
+    }
+
+    /**
+     * The ?filter[period]= of a list of dated rows: the rows dated inside the range, on the column.
+     */
+    protected static function periodFilter(string $column = 'date'): Closure
+    {
+        return fn (Builder $query, string $value): Builder => MetricRange::tryFrom($value)?->period()->applyTo($query, $column) ?? $query;
+    }
+
+    /**
+     * A sort on a figure read with the rows, where a row without it counts as the least: from the largest the rows without it
+     * come last, and from the smallest first.
+     */
+    protected static function sortWithNothingLeast(string $alias): Closure
+    {
+        return fn (Builder $query, string $direction): Builder => $query->orderByRaw(sprintf('%s %s nulls %s', $query->getQuery()->getGrammar()->wrap($alias), $direction, $direction === 'desc' ? 'last' : 'first'));
     }
 
     /**

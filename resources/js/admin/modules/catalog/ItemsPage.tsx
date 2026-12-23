@@ -14,6 +14,8 @@ import { SearchSelect } from '../../components/SearchSelect';
 import { useRecordActions, type Abilities } from '../../components/RecordActions';
 import { ITEM_INVALIDATE, SetCategoryModal } from './ItemActions';
 import { ItemExcel } from './ItemExcel';
+import { ProfitCell } from '../../components/ItemName';
+import { largestFirst, periodFilter, showsFigure } from '../../components/listOptions';
 
 export interface ItemRow {
     id: number;
@@ -32,6 +34,12 @@ export interface ItemRow {
     profit_margin?: number;
     available_quantity: number;
     incoming_quantity: number;
+    /** What the item sold inside the list's period: the dozens, the sales after discount, and for who may see the cost its profit, margin, and stock value. */
+    sold_quantity?: number;
+    sales_amount?: number;
+    sales_profit?: number;
+    sales_margin?: number;
+    stock_value?: number;
     is_active: boolean;
     description: string | null;
     deleted_at: string | null;
@@ -44,6 +52,7 @@ interface ListAbilities {
     delete?: boolean;
     restore?: boolean;
     force_delete?: boolean;
+    view_cost_price?: boolean;
 }
 
 export function ItemThumb({ url, large = false, fill = false, className }: { url: string | null; large?: boolean; fill?: boolean; className?: string }) {
@@ -142,6 +151,19 @@ export function ItemsPage() {
                             { value: 'retail', label: t('filament/resources/item.filters.sale_type.retail') },
                         ],
                     },
+                    periodFilter(t),
+                    {
+                        key: 'stock',
+                        label: t('admin/lists.items.filters.stock'),
+                        options: ['available', 'low', 'out'].map((value) => ({ value, label: t(`admin/lists.items.filters.${value}`) })),
+                    },
+                    { key: 'unsold', label: t('admin/lists.items.filters.sales'), options: [{ value: '1', label: t('admin/lists.items.filters.unsold') }] },
+                ]}
+                sorts={[
+                    largestFirst(t, 'items', 'sold_quantity'),
+                    largestFirst(t, 'items', 'sales_amount'),
+                    ...(can.view_cost_price ? [largestFirst(t, 'items', 'sales_profit'), largestFirst(t, 'items', 'sales_margin'), largestFirst(t, 'items', 'stock_value')] : []),
+                    { column: 'available_quantity', direction: 'asc' as const, label: t('admin/lists.items.sorts.least_stock') },
                 ]}
                 toolbar={() => {
                     return (
@@ -226,6 +248,40 @@ export function ItemsPage() {
                         align: 'end',
                         cardHidden: true,
                         cell: (item) => <span className="text-[15px] font-semibold whitespace-nowrap tabular-nums">{money(item.sale_price)}</span>,
+                    },
+                    {
+                        key: 'sold_quantity',
+                        header: t('admin/lists.items.columns.sold_quantity'),
+                        sortable: true,
+                        align: 'end',
+                        onlyWhen: showsFigure('sold_quantity'),
+                        cell: (item) => <span className="whitespace-nowrap tabular-nums">{t('admin/lists.items.dozens', { count: number(item.sold_quantity) })}</span>,
+                    },
+                    {
+                        key: 'sales_amount',
+                        header: t('admin/lists.items.columns.sales_amount'),
+                        sortable: true,
+                        align: 'end',
+                        onlyWhen: showsFigure('sales_amount'),
+                        cell: (item) => <span className="font-semibold whitespace-nowrap tabular-nums">{money(item.sales_amount)}</span>,
+                    },
+                    {
+                        key: 'sales_profit',
+                        header: t('admin/lists.items.columns.sales_profit'),
+                        sortable: true,
+                        align: 'end',
+                        hidden: !can.view_cost_price,
+                        onlyWhen: showsFigure('sales_profit', 'sales_margin'),
+                        cell: (item) => <ProfitCell profit={item.sales_profit} margin={item.sales_margin} asMoney />,
+                    },
+                    {
+                        key: 'stock_value',
+                        header: t('admin/lists.items.columns.stock_value'),
+                        sortable: true,
+                        align: 'end',
+                        hidden: !can.view_cost_price,
+                        onlyWhen: (state) => state.sort === 'stock_value',
+                        cell: (item) => <span className="whitespace-nowrap tabular-nums">{money(item.stock_value)}</span>,
                     },
                 ]}
                 rowActions={(item) => actions.items(item, { edit: () => navigate(`/items/${item.id}/edit`) })}

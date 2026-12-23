@@ -2,7 +2,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { Eye, Pencil, Plus } from 'lucide-react';
 import { date, money, number } from '../../lib/format';
 import { useT } from '../../lib/i18n';
-import { Badge, ButtonLink } from '../../components/ui';
+import { Badge, ButtonLink, DateInput } from '../../components/ui';
 import { DataTable } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { SearchSelect } from '../../components/SearchSelect';
@@ -12,6 +12,7 @@ import { useSalesAbilities } from './useSalesAbilities';
 import { useBulkActions } from './BulkActions';
 import type { OrderRow } from './types';
 import { Share } from '../../components/ItemName';
+import { largestFirst } from '../../components/listOptions';
 
 /** The orders list (the panel's OrdersTable): newest first, searched by the customer, filtered by the customer and the payment type. */
 export function OrdersPage() {
@@ -20,18 +21,24 @@ export function OrdersPage() {
     const abilities = useSalesAbilities();
     const [params, setParams] = useSearchParams();
     const customerId = params.get('customer_id');
+    const cashierId = params.get('cashier_id');
+    const from = params.get('from') ?? '';
+    const until = params.get('until') ?? '';
+    const list = (key: string) => t(`admin/lists.orders.${key}`);
     const actions = useRecordActions<OrderRow & { id: number }>('/orders', { label: (order) => `#${order.id}` });
     const field = (name: string) => t(`filament/resources/order.fields.${name}`);
     const bulk = useBulkActions('/orders', { delete: abilities?.delete_orders });
 
-    const setCustomer = (value: number | string | null) =>
+    /** The customer, the cashier, and the dates are chosen in the toolbar and live in the address, so the list can be shared. */
+    const setParam = (name: 'customer_id' | 'cashier_id' | 'from' | 'until') => (value: number | string | null) =>
         setParams((current) => {
             const next = new URLSearchParams(current);
-            if (value) next.set('customer_id', String(value));
-            else next.delete('customer_id');
+            if (value) next.set(name, String(value));
+            else next.delete(name);
             next.delete('page');
             return next;
         });
+    const setCustomer = setParam('customer_id');
 
     return (
         <>
@@ -39,7 +46,7 @@ export function OrdersPage() {
             <DataTable<OrderRow>
                 endpoint="/orders"
                 trashed
-                query={{ customer_id: customerId }}
+                query={{ customer_id: customerId, cashier_id: cashierId, from: from || undefined, until: until || undefined }}
                 defaultSort={{ column: 'date', direction: 'desc' }}
                 filters={[
                     {
@@ -58,12 +65,26 @@ export function OrdersPage() {
                             { value: 'retail', label: t('orders.sale_types.retail') },
                         ],
                     },
+                    { key: 'discounted', label: list('filters.discount'), options: [{ value: '1', label: list('filters.discounted') }] },
+                    { key: 'unpaid', label: list('filters.payment'), options: [{ value: '1', label: list('filters.unpaid') }] },
+                ]}
+                sorts={[
+                    largestFirst(t, 'orders', 'total_amount'),
+                    ...(abilities?.see_cost ? [largestFirst(t, 'orders', 'profit'), largestFirst(t, 'orders', 'profit_margin_percentage')] : []),
+                    largestFirst(t, 'orders', 'discount'),
+                    largestFirst(t, 'orders', 'remaining'),
+                    { column: 'date', direction: 'asc' as const, label: list('sorts.oldest') },
                 ]}
                 toolbar={(response) => (
                     <>
                         <div className="w-52">
                             <SearchSelect endpoint="/options/customers" value={customerId ? Number(customerId) : null} onChange={setCustomer} placeholder={field('customer_id')} />
                         </div>
+                        <div className="w-44">
+                            <SearchSelect endpoint="/options/cashiers" value={cashierId ? Number(cashierId) : null} onChange={setParam('cashier_id')} placeholder={list('filters.cashier')} />
+                        </div>
+                        <DateInput className="h-9 w-auto" value={from} onChange={(picked) => setParam('from')(picked)} aria-label={list('filters.from')} title={list('filters.from')} />
+                        <DateInput className="h-9 w-auto" value={until} onChange={(picked) => setParam('until')(picked)} aria-label={list('filters.until')} title={list('filters.until')} />
                         {(response?.can as { create?: boolean } | undefined)?.create && (
                             <ButtonLink to="/orders/create" variant="primary" size="sm" icon={<Plus className="size-4" />}>
                                 {t('admin.actions.new')}
@@ -100,6 +121,24 @@ export function OrdersPage() {
                         cell: (order) => <span className={order.remaining > 0 ? 'text-danger tabular-nums' : 'tabular-nums'}>{number(order.remaining)}</span>,
                     },
                     { key: 'total_cost', header: field('total_cost'), sortable: true, align: 'end', cell: (order) => number(order.total_cost), hidden: !abilities?.see_cost },
+                    {
+                        key: 'discount',
+                        header: field('discount'),
+                        sortable: true,
+                        align: 'end',
+                        onlyWhen: (state) => state.sort === 'discount' || Boolean(state.filters.discounted),
+                        cell: (order) =>
+                            order.amount - order.total_amount > 0.0001 ? (
+                                <span className="inline-flex items-baseline gap-1.5">
+                                    <span dir="ltr" className="tabular-nums">
+                                        -{number(order.amount - order.total_amount)}
+                                    </span>
+                                    <Share value={order.discount_percentage} />
+                                </span>
+                            ) : (
+                                <span className="text-faint">—</span>
+                            ),
+                    },
                     {
                         key: 'profit',
                         header: field('profit'),

@@ -78,17 +78,23 @@ class ItemController extends Controller
         ProfitMarginMetric::class,
     ];
 
+    /**
+     * The items list. Besides its columns it is sorted by what each item sold inside ?filter[period]= (all the time when none):
+     * the dozens, the sales after discount, and for who may see the cost the profit, the margin, and the stock value; and it is
+     * filtered by its stock (?filter[stock]=available|low|out) and by having sold nothing in the period (?filter[unsold]=1).
+     */
     public function index(Request $request): AnonymousResourceCollection
     {
         Gate::authorize('viewAny', Item::class);
 
         $canSeeTheCost = ItemResource::canSeeTheCost($request);
         $status = (string) $request->input('filter.status', 'active');
+        $period = $this->listPeriod($request);
 
         // The supplier filter is a search select, so it may also come as ?supplier_id=.
 
         $items = $this->listRecords(
-            Item::query()
+            Item::withSales(Item::query(), $period, $canSeeTheCost)
                 ->with(self::RELATIONS)
                 ->when($status === 'active', fn (Builder $query): Builder => $query->where('is_active', true))
                 ->when($status === 'inactive', fn (Builder $query): Builder => $query->where('is_active', false))
@@ -101,12 +107,26 @@ class ItemController extends Controller
                 'available_quantity' => 'available_quantity',
                 'incoming_quantity' => 'incoming_quantity',
                 'sale_price' => 'sale_price',
-                ...($canSeeTheCost ? ['cost_price' => 'cost_price'] : []),
+                'sold_quantity' => 'sold_quantity',
+                'sales_amount' => 'sales_amount',
+                ...($canSeeTheCost ? [
+                    'cost_price' => 'cost_price',
+                    'sales_profit' => 'sales_profit',
+                    'sales_margin' => self::sortWithNothingLeast('sales_margin'),
+                    'stock_value' => 'stock_value',
+                ] : []),
             ],
             filters: [
                 'supplier_id' => fn (Builder $query, string $value): Builder => $query->where('supplier_id', (int) $value),
                 'item_category_id' => fn (Builder $query, string $value): Builder => $query->where('item_category_id', (int) $value),
                 'sale_type' => fn (Builder $query, string $value): Builder => $query->whereHas('orderItems', fn (Builder $lines): Builder => $lines->whereHas('order', fn (Builder $order): Builder => $order->where('sale_type', $value))),
+                'stock' => fn (Builder $query, string $value): Builder => match ($value) {
+                    'available' => $query->inStock(),
+                    'low' => $query->lowOnStock(),
+                    'out' => $query->outOfStock(),
+                    default => $query,
+                },
+                'unsold' => fn (Builder $query): Builder => $query->whereDoesntHave('orderItems', fn (Builder $lines): Builder => $lines->whereHas('order', fn (Builder $order): Builder => $period->applyTo($order, 'date'))),
             ],
             defaultSort: ['column' => 'id', 'direction' => 'desc'],
         );

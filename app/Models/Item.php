@@ -29,6 +29,12 @@ class Item extends BaseModel
      */
     public const PIECES_IN_A_DOZEN = 12;
 
+    /** Under this many packets left, an item is low on stock. */
+    public const LOW_STOCK_PACKETS = 2;
+
+    /** The dozens under which an item has nothing left, so a remainder of rounding does not count as stock. */
+    private const NO_STOCK = 0.0001;
+
     /**
      * The pieces a packet can hold. An item is packed in one of them, and its packet never changes.
      *
@@ -175,6 +181,75 @@ class Item extends BaseModel
     public static function withSoldQuantity(Builder $query): Builder
     {
         return $query->withSum(['orderItems as sold_quantity' => fn (Builder $lines): Builder => $lines->whereHas('order')], 'quantity');
+    }
+
+    /**
+     * Reads with every item of a list what it sold inside the period, for the list to show and sort by: the dozens it sold
+     * (sold_quantity) and what they came to after their orders' discounts (sales_amount), on the orders that are not deleted;
+     * and for who may see the cost its profit (sales_profit), its margin as a ratio to sort by (sales_margin), and what its
+     * stock is worth at its cost (stock_value, as stockValue() counts it).
+     *
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public static function withSales(Builder $query, Period $period, bool $withCost): Builder
+    {
+        $net = 'order_items.total_price - coalesce(order_items.discount, 0)';
+        $lines = fn (string $figure): Builder => OrderItem::query()
+            ->selectRaw("coalesce({$figure}, 0)")
+            ->whereColumn('order_items.item_id', 'items.id')
+            ->whereHas('order', fn (Builder $order): Builder => $period->applyTo($order, 'date'));
+
+        $query->addSelect([
+            'sold_quantity' => $lines('sum(order_items.quantity)'),
+            'sales_amount' => $lines("sum({$net})"),
+        ]);
+
+        if ($withCost) {
+            $query->addSelect([
+                'sales_profit' => $lines('sum(order_items.profit)'),
+                'sales_margin' => $lines("case when sum({$net}) > 0 then sum(order_items.profit) / sum({$net}) end"),
+            ])->selectRaw('greatest(items.available_quantity, 0) * coalesce(items.cost_price, 0) as stock_value');
+        }
+
+        return $query;
+    }
+
+    /**
+     * The items with something in stock. This is the only definition of an item in stock.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function inStock(Builder $query): void
+    {
+        $query->where('available_quantity', '>', self::NO_STOCK);
+    }
+
+    /**
+     * The items with nothing in stock. This is the only definition of an item out of stock.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function outOfStock(Builder $query): void
+    {
+        $query->where('available_quantity', '<=', self::NO_STOCK);
+    }
+
+    /**
+     * The items in stock with less than LOW_STOCK_PACKETS packets left; an item without a packet size counts a dozen as its
+     * packet. This is the only definition of an item low on stock.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function lowOnStock(Builder $query): void
+    {
+        $query->inStock()->whereRaw(
+            'round(cast(available_quantity * ? as numeric), 3) < ? * coalesce(pieces_per_packet, ?)',
+            [self::PIECES_IN_A_DOZEN, self::LOW_STOCK_PACKETS, self::PIECES_IN_A_DOZEN],
+        );
     }
 
     /**

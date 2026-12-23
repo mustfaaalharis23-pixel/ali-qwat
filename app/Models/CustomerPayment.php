@@ -108,6 +108,18 @@ class CustomerPayment extends BaseModel
     }
 
     /**
+     * The payments that were held on the one who recorded them and were then moved to the accountant by a transfer that is not
+     * deleted. This is the only definition of a transferred payment.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function transferred(Builder $query): void
+    {
+        $query->whereNotNull('holder_id')->whereHas('transferInvoice');
+    }
+
+    /**
      * The money of the payments held inside the period, on whoever took them, or on one holder only.
      * This is the only definition of the held payments box.
      */

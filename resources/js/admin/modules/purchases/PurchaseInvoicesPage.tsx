@@ -10,6 +10,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { RemoteMetric } from '../../components/MetricCard';
 import { EnumBadge, RouteButton, SplitBadge, SupplierPie, type PurchaseInvoiceRow } from './shared';
 import { useInvoiceActions } from './invoiceActions';
+import { periodFilter } from '../../components/listOptions';
 
 export const STATUSES = ['pending', 'importer_confirmed', 'confirmed'];
 export const STAGES = ['in_production', 'manufactured', 'received_at_warehouse', 'on_the_way', 'received'];
@@ -113,6 +114,15 @@ export function PurchaseInvoicesPage() {
                     { key: 'supplier_id', label: t('filament/resources/invoice.fields.supplier_id'), options: (suppliers?.data ?? []).map((option) => ({ value: option.value, label: option.label })) },
                     { key: 'status', label: t('filament/resources/invoice.fields.status'), options: STATUSES.map((value) => ({ value, label: t(`filament/resources/invoice.statuses.${value}`) })) },
                     { key: 'stage', label: t('filament/resources/invoice.fields.stage'), options: STAGES.map((value) => ({ value, label: t(`filament/resources/invoice.stages.${value}`) })) },
+                    periodFilter(t),
+                    {
+                        key: 'debt',
+                        label: t('admin/lists.purchase_invoices.filters.debt'),
+                        options: [
+                            { value: 'with', label: t('admin/lists.purchase_invoices.filters.with_debt') },
+                            { value: 'without', label: t('admin/lists.purchase_invoices.filters.without_debt') },
+                        ],
+                    },
                 ]}
                 columns={columns}
                 rowHref={(row) => `/purchase-invoices/${row.id}`}

@@ -41,6 +41,10 @@ class GeneralInvoiceController extends Controller
 
     private const OTHERS_COLOR = '#9ca3af';
 
+    /**
+     * The general invoices list: newest first, filtered by the type, the description, and a period (?filter[period]=, one of the
+     * metric ranges).
+     */
     public function index(Request $request): AnonymousResourceCollection
     {
         Gate::authorize('viewAny', Invoice::class);
@@ -53,6 +57,7 @@ class GeneralInvoiceController extends Controller
             filters: [
                 'type' => fn (Builder $query, string $value) => $query->where('type', $value),
                 'general_description_id' => fn (Builder $query, string $value) => $query->where('general_description_id', (int) $value),
+                'period' => self::periodFilter(),
             ],
             defaultSort: ['column' => 'date', 'direction' => 'desc'],
         );

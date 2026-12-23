@@ -176,6 +176,12 @@ export interface Customer {
     contract: string | null;
     contract_url: string | null;
     debt: number;
+    /** What the customer bought inside the list's period, on the list only; the profit and margin for who may see the cost. */
+    purchases_amount?: number;
+    orders_count?: number;
+    purchases_profit?: number;
+    purchases_margin?: number;
+    last_order_date?: string | null;
     deleted_at: string | null;
     can: Abilities & { pay: boolean };
 }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Admin\Sales;
 
+use App\Metrics\Percentage;
 use App\Models\Customer;
 use App\Models\CustomerPayment;
 use Illuminate\Http\Request;
@@ -33,6 +34,12 @@ class CustomerResource extends JsonResource
             'contract' => $this->contract,
             'contract_url' => SalesPayload::fileUrl($this->contract),
             'debt' => $debt,
+            // What the customer bought inside the list's period, read with the list only (Customer::withPurchases()).
+            'purchases_amount' => $this->whenHas('purchases_amount', fn (mixed $value): float => round((float) $value, 2)),
+            'orders_count' => $this->whenHas('orders_count', fn (mixed $value): int => (int) $value),
+            'purchases_profit' => $this->whenHas('purchases_profit', fn (mixed $value): float => round((float) $value, 2)),
+            'purchases_margin' => $this->whenHas('purchases_profit', fn (mixed $value): float => Percentage::of((float) $value, (float) $this->purchases_amount)),
+            'last_order_date' => $this->whenHas('last_order_date', fn (mixed $value): ?string => $value === null ? null : substr((string) $value, 0, 10)),
             'created_at' => $this->created_at?->toIso8601String(),
             'deleted_at' => $this->deleted_at?->toIso8601String(),
             'can' => [

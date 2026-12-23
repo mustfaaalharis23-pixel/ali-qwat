@@ -41,17 +41,28 @@ class OrderController extends Controller
 {
     use ListsRecords, MergesTopLevelFilters;
 
+    /**
+     * The orders list: newest first, sorted by its columns, by the discount, and for who may see the cost by the margin; filtered
+     * by the customer, the payment and sale types, the dates (?from=&until=), the cashier, having a discount (?filter[discounted]=1),
+     * and still being owed (?filter[unpaid]=1).
+     */
     public function index(Request $request): AnonymousResourceCollection
     {
         Gate::authorize('viewAny', Order::class);
 
         $sortable = ['id' => 'id', 'date' => 'date', 'total_amount' => 'total_amount', 'down_payment' => 'down_payment', 'weekly_payment' => 'weekly_payment', 'remaining' => 'remaining'];
 
+        $sortable['discount'] = fn (Builder $query, string $direction): Builder => $query->orderByRaw("(orders.amount - orders.total_amount) {$direction}");
+
         if (SalesPayload::seesCost()) {
-            $sortable += ['total_cost' => 'total_cost', 'profit' => 'profit'];
+            $sortable += [
+                'total_cost' => 'total_cost',
+                'profit' => 'profit',
+                'profit_margin_percentage' => fn (Builder $query, string $direction): Builder => $query->orderByRaw("case when orders.total_amount > 0 then orders.profit / orders.total_amount else 0 end {$direction}"),
+            ];
         }
 
-        $this->mergeTopLevelFilters($request, ['customer_id']);
+        $this->mergeTopLevelFilters($request, ['customer_id', 'from', 'until', 'cashier_id']);
 
         $orders = $this->listRecords(
             self::listQuery(),
@@ -62,6 +73,11 @@ class OrderController extends Controller
                 'customer_id' => fn (Builder $query, string $value) => $query->where('customer_id', (int) $value),
                 'payment_type' => fn (Builder $query, string $value) => $query->where('payment_type', $value),
                 'sale_type' => fn (Builder $query, string $value) => $query->where('sale_type', $value),
+                'from' => fn (Builder $query, string $value) => $query->whereDate('date', '>=', $value),
+                'until' => fn (Builder $query, string $value) => $query->whereDate('date', '<=', $value),
+                'cashier_id' => fn (Builder $query, string $value) => $query->where('cashier_id', (int) $value),
+                'discounted' => fn (Builder $query) => $query->whereColumn('total_amount', '<', 'amount'),
+                'unpaid' => fn (Builder $query) => $query->where('remaining', '>', 0),
             ],
             defaultSort: ['column' => 'date', 'direction' => 'desc'],
         );

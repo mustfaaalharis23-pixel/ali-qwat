@@ -48,6 +48,10 @@ class CustomerPaymentController extends Controller
         ]);
     }
 
+    /**
+     * The customer payments list: newest first, filtered by the customer, the dates, who holds the payment (?filter[holder_id]=),
+     * and whether its money is still held or was transferred (?filter[held]=held|transferred).
+     */
     public function index(Request $request): AnonymousResourceCollection
     {
         Gate::authorize('viewAny', CustomerPayment::class);
@@ -63,6 +67,12 @@ class CustomerPaymentController extends Controller
                 'customer_id' => fn (Builder $query, string $value) => $query->where('customer_id', (int) $value),
                 'from' => fn (Builder $query, string $value) => $query->whereDate('date', '>=', $value),
                 'until' => fn (Builder $query, string $value) => $query->whereDate('date', '<=', $value),
+                'holder_id' => fn (Builder $query, string $value) => $query->where('holder_id', (int) $value),
+                'held' => fn (Builder $query, string $value) => match ($value) {
+                    'held' => $query->held(),
+                    'transferred' => $query->transferred(),
+                    default => $query,
+                },
             ],
             defaultSort: ['column' => 'date', 'direction' => 'desc'],
         );

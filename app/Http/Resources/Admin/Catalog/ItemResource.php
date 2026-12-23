@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Admin\Catalog;
 
 use App\Http\Controllers\Admin\Concerns\ListsRecords;
+use App\Metrics\Percentage;
 use App\Models\Item;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -68,6 +69,12 @@ class ItemResource extends JsonResource
             'profit_margin' => $this->when($canSeeTheCost, fn (): float => $this->profitMargin()),
             'available_quantity' => (float) $this->available_quantity,
             'incoming_quantity' => (float) $this->incoming_quantity,
+            // What the item sold inside the list's period, read with the list only (Item::withSales()).
+            'sold_quantity' => $this->whenHas('sold_quantity', fn (mixed $value): float => round((float) $value, 2)),
+            'sales_amount' => $this->whenHas('sales_amount', fn (mixed $value): float => round((float) $value, 2)),
+            'sales_profit' => $this->whenHas('sales_profit', fn (mixed $value): float => round((float) $value, 2)),
+            'sales_margin' => $this->whenHas('sales_profit', fn (mixed $value): float => Percentage::of((float) $value, (float) $this->sales_amount)),
+            'stock_value' => $this->whenHas('stock_value', fn (mixed $value): float => round((float) $value, 2)),
             'is_active' => (bool) $this->is_active,
             'has_powers' => $this->when($this->withQuantities, fn (): bool => $this->quantitiesByPower()->contains(fn (array $row): bool => $row['power'] !== null)),
             'quantities_by_power' => $this->when($this->withQuantities, fn (): array => $this->quantitiesByPower()->all()),

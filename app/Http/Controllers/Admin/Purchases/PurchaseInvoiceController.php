@@ -56,6 +56,10 @@ class PurchaseInvoiceController extends Controller
         'importer_confirmed' => ImporterConfirmedPurchaseInvoicesMetric::class,
     ];
 
+    /**
+     * The purchase invoices list: newest first, filtered by the supplier, the status, the stage, a period (?filter[period]=, one
+     * of the metric ranges), and whether something is still owed on the invoice (?filter[debt]=with|without).
+     */
     public function index(Request $request): AnonymousResourceCollection
     {
         Gate::authorize('viewAny', Invoice::class);
@@ -81,6 +85,12 @@ class PurchaseInvoiceController extends Controller
                 'supplier_id' => fn (Builder $query, string $value) => $query->where('supplier_id', (int) $value),
                 'status' => fn (Builder $query, string $value) => $query->where('status', $value),
                 'stage' => fn (Builder $query, string $value) => $query->where('stage', $value),
+                'period' => self::periodFilter(),
+                'debt' => fn (Builder $query, string $value) => match ($value) {
+                    'with' => $query->where('remaining', '>', 0),
+                    'without' => $query->where('remaining', '<=', 0),
+                    default => $query,
+                },
             ],
             defaultSort: ['column' => 'date', 'direction' => 'desc'],
         );

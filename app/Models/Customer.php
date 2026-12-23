@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\CustomerPaymentType;
+use App\Metrics\Period;
 use Carbon\CarbonInterface;
 use Database\Factories\CustomerFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -137,6 +138,29 @@ class Customer extends BaseModel
     public static function withDebt(Builder $query): Builder
     {
         return $query->withSum(['orders as open_debt' => fn (Builder $orders): Builder => $orders->debts()], 'remaining');
+    }
+
+    /**
+     * Reads with every customer of a list what it bought inside the period, as totalSales() counts it, for the list to show and
+     * sort by: what its orders that are not deleted came to (purchases_amount), how many they are (orders_count), for who may see
+     * the cost the profit they kept (purchases_profit), and the date of its last order of all (last_order_date).
+     *
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public static function withPurchases(Builder $query, Period $period, bool $withCost): Builder
+    {
+        $orders = fn (string $figure): Builder => $period->applyTo(
+            Order::query()->selectRaw($figure)->whereColumn('orders.customer_id', 'customers.id'),
+            'date',
+        );
+
+        return $query->addSelect([
+            'purchases_amount' => $orders('coalesce(sum(orders.total_amount), 0)'),
+            'orders_count' => $orders('count(*)'),
+            ...($withCost ? ['purchases_profit' => $orders('coalesce(sum(orders.profit), 0)')] : []),
+            'last_order_date' => Order::query()->selectRaw('max(orders.date)')->whereColumn('orders.customer_id', 'customers.id'),
+        ]);
     }
 
     /**

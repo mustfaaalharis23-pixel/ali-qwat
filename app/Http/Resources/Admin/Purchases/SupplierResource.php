@@ -31,6 +31,11 @@ class SupplierResource extends JsonResource
             'contract' => $this->contract,
             'contract_url' => filled($this->contract) ? Storage::disk('public')->url($this->contract) : null,
             'notes' => $this->notes,
+            // What was bought from the supplier, what is owed to it, and what its items sold, read with the list only (Supplier::withFigures()).
+            'purchases_amount' => $this->whenHas('purchases_amount', fn (mixed $value): float => round((float) $value, 2)),
+            'debt' => $this->whenHas('debt', fn (mixed $value): float => round((float) $value, 2)),
+            'items_sales_amount' => $this->whenHas('items_sales_amount', fn (mixed $value): float => round((float) $value, 2)),
+            'items_profit' => $this->whenHas('items_profit', fn (mixed $value): float => round((float) $value, 2)),
             'created_at' => $this->created_at?->toIso8601String(),
             'deleted_at' => $this->deleted_at?->toIso8601String(),
             'can' => [
