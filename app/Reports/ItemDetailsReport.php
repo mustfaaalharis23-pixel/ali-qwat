@@ -16,7 +16,9 @@ use Illuminate\Support\Facades\Storage;
 /**
  * The item details report: one item ($data['item_id']) inside the period. Its rows are the item's sale lines, newest first, each with
  * its order, date, customer, sale type, quantity in its own unit (whole packets on a wholesale order, pieces on a retail one), the price
- * of that unit, its amount (the line's total price, as the item sales report counts it), and the profit the line froze.
+ * of that unit, its amount (the line's total price, as the item sales report counts it), its share of its order's discount, what it
+ * came to after the discount (net), and the profit the line froze, which is after the discount. The discount and the net are not a cost,
+ * so they show to every user who may open the report.
  * Above the rows the page shows the item itself and what each sale type sold of it in the period (summary()), so its totals are
  * the Excel file's last lines only. The profit, the cost, and the purchase prices show only to a user who may see what the items cost.
  * Without a chosen item the report is empty. Deleted orders and deleted lines are not counted.
@@ -48,6 +50,8 @@ class ItemDetailsReport extends Report
             $this->column('quantity', __('filament/reports/item_details.columns.quantity')),
             $this->column('unit_price', __('filament/reports/item_details.columns.unit_price')),
             $this->column('amount', __('filament/reports/item_details.columns.amount')),
+            $this->column('discount', __('filament/reports/item_details.columns.discount')),
+            $this->column('net', __('filament/reports/item_details.columns.net')),
             ...($this->seesCost() ? [$this->column('profit', __('filament/reports/item_details.columns.profit'))] : []),
         ];
     }
@@ -91,6 +95,8 @@ class ItemDetailsReport extends Report
                     'dozens' => round($pieces / Item::PIECES_IN_A_DOZEN, 2),
                     'unit_price' => $isRetail ? round((float) $line->price / Item::PIECES_IN_A_DOZEN, 2) : (float) $line->price,
                     'amount' => (float) $line->total_price,
+                    'discount' => round((float) $line->discount, 2),
+                    'net' => round((float) $line->total_price - (float) $line->discount, 2),
                     ...($seesCost ? ['profit' => (float) $line->profit] : []),
                 ];
             })
@@ -98,7 +104,8 @@ class ItemDetailsReport extends Report
     }
 
     /**
-     * The Excel file's last lines: the sales of each sale type and of both, and their profits for a user who may see the cost.
+     * The Excel file's last lines: the sales of each sale type and of both, the discount on them and the net sales after it, and
+     * the profits for a user who may see the cost.
      */
     public function totals(array $rows): array
     {
@@ -108,6 +115,8 @@ class ItemDetailsReport extends Report
             ['label' => __('filament/reports/item_details.totals.wholesale_sales'), 'value' => $ofType(OrderSaleType::Wholesale, 'amount'), 'color' => OrderSaleType::Wholesale->getColor(), 'currency' => Currency::UsDollar],
             ['label' => __('filament/reports/item_details.totals.retail_sales'), 'value' => $ofType(OrderSaleType::Retail, 'amount'), 'color' => OrderSaleType::Retail->getColor(), 'currency' => Currency::UsDollar],
             ['label' => __('filament/reports/item_details.totals.sales'), 'value' => (float) $rows->sum('amount'), 'color' => 'primary', 'currency' => Currency::UsDollar],
+            ['label' => __('filament/reports/item_details.totals.discount'), 'value' => round((float) $rows->sum('discount'), 2), 'color' => 'gray', 'currency' => Currency::UsDollar],
+            ['label' => __('filament/reports/item_details.totals.net_sales'), 'value' => round((float) $rows->sum('net'), 2), 'color' => 'primary', 'currency' => Currency::UsDollar],
         ];
 
         if ($this->seesCost()) {

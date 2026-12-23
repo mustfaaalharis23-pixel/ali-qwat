@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { Banknote, ChartPie, Hash, Layers, PackageSearch, ShoppingBag, Tag, TrendingUp } from 'lucide-react';
+import { Banknote, ChartPie, Hash, Layers, PackageSearch, Percent, ShoppingBag, Tag, TrendingUp } from 'lucide-react';
 import { cn, money, number } from '../../lib/format';
 import { useT } from '../../lib/i18n';
 import { Badge, Card, CardHeader, Empty, Field, Tabs } from '../../components/ui';
@@ -22,6 +22,10 @@ interface LineRow {
     dozens: number;
     unit_price: number;
     amount: number;
+    /** The line's share of its order's discount. */
+    discount: number;
+    /** What the line came to after its discount. */
+    net: number;
     profit?: number;
 }
 
@@ -47,7 +51,7 @@ interface ItemDetailsPayload extends ReportPayload<LineRow, { item_id: number | 
 }
 
 /** One overview card: its label, its value, and how wholesale and retail share it. */
-function Kpi({ icon, label, value, split, tone }: { icon: ReactNode; label: string; value: string; split?: ReactNode; tone?: 'success' }) {
+function Kpi({ icon, label, value, split, tone }: { icon: ReactNode; label: string; value: ReactNode; split?: ReactNode; tone?: 'success' }) {
     return (
         <div className="card flex min-h-[112px] flex-col justify-between gap-3 p-5">
             <div className="flex items-center gap-2.5">
@@ -98,6 +102,7 @@ export function ItemDetailsReportPage() {
         </>
     );
     const hasProfit = summary?.wholesale.profit !== undefined;
+    const discount = summary ? summary.wholesale.discount + summary.retail.discount : 0;
     const rows = (data?.rows ?? []).filter((row) => saleType === 'all' || row.sale_type_value === saleType);
     const counts = { wholesale: data?.rows.filter((row) => row.sale_type_value === 'wholesale').length ?? 0, retail: data?.rows.filter((row) => row.sale_type_value === 'retail').length ?? 0 };
 
@@ -152,8 +157,14 @@ export function ItemDetailsReportPage() {
                     )}
 
                     {summary && (
-                        <div className={cn('grid grid-cols-1 gap-4 sm:grid-cols-2', hasProfit ? 'xl:grid-cols-4' : 'xl:grid-cols-3')}>
-                            <Kpi icon={<Banknote />} label={label('sales')} value={money(summary.wholesale.amount + summary.retail.amount)} split={both(money(summary.wholesale.amount), money(summary.retail.amount))} />
+                        <div className={cn('grid grid-cols-1 gap-4 sm:grid-cols-2', hasProfit ? 'lg:grid-cols-3 xl:grid-cols-5' : 'lg:grid-cols-4')}>
+                            <Kpi icon={<Banknote />} label={`${label('sales')} · ${label('net_hint')}`} value={money(summary.wholesale.net + summary.retail.net)} split={both(money(summary.wholesale.net), money(summary.retail.net))} />
+                            <Kpi
+                                icon={<Percent />}
+                                label={label('discount')}
+                                value={discount > 0 ? <span dir="ltr">-{money(discount)}</span> : money(0)}
+                                split={discount > 0 ? label('before_discount', { amount: money(summary.wholesale.amount + summary.retail.amount) }) : label('no_discount')}
+                            />
                             {hasProfit && (
                                 <Kpi
                                     icon={<TrendingUp />}
@@ -181,6 +192,7 @@ export function ItemDetailsReportPage() {
                             <Card className="xl:col-span-2">
                                 <CardHeader icon={<ChartPie className="size-4.5" />} title={t('admin/catalog.sales.by_type_title')} />
                                 <SalesByTypePanels
+                                    withDiscount
                                     sales={summary}
                                     wholesaleHint={t('admin/catalog.sales.wholesale_hint', { price: money(item.sale_price) })}
                                     retailHint={t('admin/catalog.sales.retail_hint', { price: money(item.retail_piece_price) })}
@@ -262,7 +274,15 @@ export function ItemDetailsReportPage() {
                                         numeric: true,
                                         render: (row) => (row.sale_type_value === 'retail' ? label('per_piece', { price: money(row.unit_price) }) : label('per_dozen', { price: money(row.unit_price) })),
                                     },
-                                    { name: 'amount', label: columnLabel(data, 'amount', t('filament/reports/item_details.columns.amount')), numeric: true, className: 'font-medium', render: (row) => money(row.amount) },
+                                    { name: 'amount', label: columnLabel(data, 'amount', t('filament/reports/item_details.columns.amount')), numeric: true, render: (row) => money(row.amount) },
+                                    {
+                                        name: 'discount',
+                                        label: columnLabel(data, 'discount', t('filament/reports/item_details.columns.discount')),
+                                        numeric: true,
+                                        className: 'text-muted',
+                                        render: (row) => (row.discount > 0 ? <span dir="ltr">-{money(row.discount)}</span> : '—'),
+                                    },
+                                    { name: 'net', label: columnLabel(data, 'net', t('filament/reports/item_details.columns.net')), numeric: true, className: 'font-semibold', render: (row) => money(row.net) },
                                     ...(data?.columns.some((column) => column.name === 'profit')
                                         ? [{ name: 'profit', label: columnLabel(data, 'profit', t('filament/reports/item_details.columns.profit')), numeric: true, className: 'text-success', render: (row: LineRow) => money(row.profit) }]
                                         : []),

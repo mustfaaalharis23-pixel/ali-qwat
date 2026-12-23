@@ -70,10 +70,11 @@ class SaleTypeSplitApiTest extends SalesTestCase
 
     /**
      * EN: The item's page has what each sale type sold of it since the beginning, a deleted order not counted: the wholesale in
-     *     packets (3 packets, 60 pieces, 5 dozens, 120 $, 2 orders, 60 $ profit) and the retail in pieces (12 pieces, 1 dozen,
-     *     30 $, 2 orders, 18 $ profit).
+     *     packets (3 packets, 60 pieces, 5 dozens, 120 $, no discount so 120 $ net, 2 orders, 60 $ profit) and the retail in
+     *     pieces (12 pieces, 1 dozen, 30 $, no discount so 30 $ net, 2 orders, 18 $ profit).
      * AR: صفحة المادة بيها شكد باع منها كل نوع بيع من البداية، بدون الأوردر المحذوف: الجملة بالباكيت (3 باكيت، 60 قطعة، 5 درزن،
-     *     120 $، 2 أوردر، ربح 60 $) والمفرد بالقطعة (12 قطعة، 1 درزن، 30 $، 2 أوردر، ربح 18 $).
+     *     120 $، بلا خصم فالصافي 120 $، 2 أوردر، ربح 60 $) والمفرد بالقطعة (12 قطعة، 1 درزن، 30 $، بلا خصم فالصافي 30 $،
+     *     2 أوردر، ربح 18 $).
      */
     public function test_the_item_page_has_the_sales_of_each_sale_type(): void
     {
@@ -83,8 +84,8 @@ class SaleTypeSplitApiTest extends SalesTestCase
             ->getJson("/admin-api/items/{$sales['item']->id}")
             ->assertOk();
 
-        $this->assertEquals(['packets' => 3, 'pieces' => 60, 'dozens' => 5, 'amount' => 120, 'orders' => 2, 'profit' => 60], $response->json('data.sales_by_type.wholesale'));
-        $this->assertEquals(['pieces' => 12, 'dozens' => 1, 'amount' => 30, 'orders' => 2, 'profit' => 18], $response->json('data.sales_by_type.retail'));
+        $this->assertEquals(['packets' => 3, 'pieces' => 60, 'dozens' => 5, 'amount' => 120, 'discount' => 0, 'net' => 120, 'orders' => 2, 'profit' => 60], $response->json('data.sales_by_type.wholesale'));
+        $this->assertEquals(['pieces' => 12, 'dozens' => 1, 'amount' => 30, 'discount' => 0, 'net' => 30, 'orders' => 2, 'profit' => 18], $response->json('data.sales_by_type.retail'));
     }
 
     /**
@@ -169,11 +170,13 @@ class SaleTypeSplitApiTest extends SalesTestCase
     /**
      * EN: The item details report opens one item in the period, here 1 to 15 December: its sale lines, newest first (the
      *     wholesale packet of the 15th, the 7 retail pieces of the 10th, the 2 wholesale packets of the 5th), each with its
-     *     order, date, customer, sale type, quantity in its own unit, unit price (24 $ a dozen, 2.5 $ a piece), amount and profit.
+     *     order, date, customer, sale type, quantity in its own unit, unit price (24 $ a dozen, 2.5 $ a piece), amount, discount,
+     *     what it came to after the discount, and profit.
      *     A line after the period, a deleted order, and another item's order are not in it.
      * AR: تقرير تفاصيل المادة يفتح مادة وحدة بالفترة، هنا من 1 لـ 15 كانون الأول: بنود بيعها من الأحدث (باكيت الجملة يوم 15،
      *     و7 قطع المفرد يوم 10، وباكيتين الجملة يوم 5)، كل بند بأوردره وتاريخه وزبونه ونوع بيعه وكميته بوحدتها وسعر الوحدة
-     *     (24 $ للدرزن، 2.5 $ للقطعة) ومبلغه وربحه. البند اللي بعد الفترة والأوردر المحذوف وأوردر المادة الثانية ما يدخلون.
+     *     (24 $ للدرزن، 2.5 $ للقطعة) ومبلغه وخصمه وصافيه بعد الخصم وربحه. البند اللي بعد الفترة والأوردر المحذوف وأوردر المادة
+     *     الثانية ما يدخلون.
      */
     public function test_the_item_details_report_has_the_sale_lines_of_the_item_in_the_period(): void
     {
@@ -191,7 +194,7 @@ class SaleTypeSplitApiTest extends SalesTestCase
             array_column($response->json('rows'), 'order'),
         );
         $this->assertSame(
-            ['order', 'date', 'customer', 'sale_type', 'quantity', 'unit_price', 'amount', 'profit'],
+            ['order', 'date', 'customer', 'sale_type', 'quantity', 'unit_price', 'amount', 'discount', 'net', 'profit'],
             array_column($response->json('columns'), 'name'),
         );
 
@@ -218,9 +221,10 @@ class SaleTypeSplitApiTest extends SalesTestCase
 
     /**
      * EN: Above the lines the item details report sums each sale type in the period: the wholesale 3 packets (60 pieces, 5 dozens,
-     *     120 $, 2 orders, 60 $ profit) and the retail 7 pieces (0.58 dozen, 17.5 $, 1 order, 10.5 $ profit).
-     * AR: فوق البنود تقرير تفاصيل المادة يجمع كل نوع بيع بالفترة: الجملة 3 باكيت (60 قطعة، 5 درزن، 120 $، 2 أوردر، ربح 60 $)
-     *     والمفرد 7 قطع (0.58 درزن، 17.5 $، 1 أوردر، ربح 10.5 $).
+     *     120 $, no discount so 120 $ net, 2 orders, 60 $ profit) and the retail 7 pieces (0.58 dozen, 17.5 $, no discount so
+     *     17.5 $ net, 1 order, 10.5 $ profit).
+     * AR: فوق البنود تقرير تفاصيل المادة يجمع كل نوع بيع بالفترة: الجملة 3 باكيت (60 قطعة، 5 درزن، 120 $، بلا خصم فالصافي
+     *     120 $، 2 أوردر، ربح 60 $) والمفرد 7 قطع (0.58 درزن، 17.5 $، بلا خصم فالصافي 17.5 $، 1 أوردر، ربح 10.5 $).
      */
     public function test_the_item_details_report_sums_each_sale_type_in_the_period(): void
     {
@@ -230,8 +234,8 @@ class SaleTypeSplitApiTest extends SalesTestCase
             ->getJson("/admin-api/reports/item-details?item_id={$sales['item']->id}&from=2026-12-01&to=2026-12-15")
             ->assertOk();
 
-        $this->assertEquals(['packets' => 3, 'pieces' => 60, 'dozens' => 5, 'amount' => 120, 'orders' => 2, 'profit' => 60], $response->json('summary.wholesale'));
-        $this->assertEquals(['pieces' => 7, 'dozens' => 0.58, 'amount' => 17.5, 'orders' => 1, 'profit' => 10.5], $response->json('summary.retail'));
+        $this->assertEquals(['packets' => 3, 'pieces' => 60, 'dozens' => 5, 'amount' => 120, 'discount' => 0, 'net' => 120, 'orders' => 2, 'profit' => 60], $response->json('summary.wholesale'));
+        $this->assertEquals(['pieces' => 7, 'dozens' => 0.58, 'amount' => 17.5, 'discount' => 0, 'net' => 17.5, 'orders' => 1, 'profit' => 10.5], $response->json('summary.retail'));
     }
 
     /**

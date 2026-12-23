@@ -4,10 +4,13 @@ import { cn, money, number } from '../../lib/format';
 import { useT } from '../../lib/i18n';
 import { Badge, ButtonLink, Modal } from '../../components/ui';
 
-/** What sold of an item wholesale (whole packets) and retail (pieces), as the API counts it, the profit only for who may see the cost. */
+/**
+ * What sold of an item wholesale (whole packets) and retail (pieces), as the API counts it: the amount before the orders' discounts,
+ * the discount, and what it came to after it (net); the profit, after the discount, only for who may see the cost.
+ */
 export interface SalesByType {
-    wholesale: { packets: number | null; pieces: number; dozens: number; amount: number; orders: number; profit?: number };
-    retail: { pieces: number; dozens: number; amount: number; orders: number; profit?: number };
+    wholesale: { packets: number | null; pieces: number; dozens: number; amount: number; discount: number; net: number; orders: number; profit?: number };
+    retail: { pieces: number; dozens: number; amount: number; discount: number; net: number; orders: number; profit?: number };
 }
 
 /** What is on the shelf: the whole packets, and each opened packet with the pieces still in it. */
@@ -118,13 +121,34 @@ function Line({ label, children }: { label: string; children: ReactNode }) {
     );
 }
 
-/** Wholesale beside retail: what each sold, for how much, in how many orders, and what it earned, with each one's share of the amount. */
-export function SalesByTypePanels({ sales, wholesaleHint, retailHint }: { sales: SalesByType; wholesaleHint?: string; retailHint?: string }) {
+/**
+ * Wholesale beside retail: what each sold, for how much after the orders' discounts, in how many orders, and what it earned, with each
+ * one's share of the amount. With the discount (the item details report), each one also says its discount and what it was before it.
+ */
+export function SalesByTypePanels({ sales, wholesaleHint, retailHint, withDiscount = false }: { sales: SalesByType; wholesaleHint?: string; retailHint?: string; withDiscount?: boolean }) {
     const t = useT();
-    const total = sales.wholesale.amount + sales.retail.amount;
+    const total = sales.wholesale.net + sales.retail.net;
     const share = (amount: number) => (total > 0 ? amount / total : 0);
     const percent = (amount: number) => `${Math.round(share(amount) * 100)}%`;
     const profit = (value?: number) => value !== undefined && <Line label={t('admin/catalog.sales.profit')}><span className="text-success">{money(value)}</span></Line>;
+    const amount = (sale: SalesByType['wholesale'] | SalesByType['retail']) => (
+        <>
+            <p className="text-2xl font-semibold tabular-nums">{money(sale.net)}</p>
+            {withDiscount && sale.discount > 0 && <p className="mt-0.5 text-xs text-muted tabular-nums">{t('admin/reports.item_details.before_discount', { amount: money(sale.amount) })}</p>}
+        </>
+    );
+    const discount = (sale: SalesByType['wholesale'] | SalesByType['retail']) =>
+        withDiscount && (
+            <Line label={t('admin/reports.item_details.discount')}>
+                {sale.discount > 0 ? (
+                    <span dir="ltr" className="text-muted">
+                        -{money(sale.discount)}
+                    </span>
+                ) : (
+                    <span className="font-normal text-muted">{t('admin/reports.item_details.no_discount')}</span>
+                )}
+            </Line>
+        );
 
     if (total <= 0 && sales.wholesale.pieces <= 0 && sales.retail.pieces <= 0) {
         return <p className="px-5 py-6 text-center text-sm text-muted">{t('admin/catalog.sales.no_sales')}</p>;
@@ -134,15 +158,15 @@ export function SalesByTypePanels({ sales, wholesaleHint, retailHint }: { sales:
         <div className="flex flex-col gap-4 p-5">
             <div>
                 <div className="flex h-2 w-full overflow-hidden rounded-full bg-subtle">
-                    <span className="h-full bg-info" style={{ width: `${share(sales.wholesale.amount) * 100}%` }} />
-                    <span className="h-full bg-warning" style={{ width: `${share(sales.retail.amount) * 100}%` }} />
+                    <span className="h-full bg-info" style={{ width: `${share(sales.wholesale.net) * 100}%` }} />
+                    <span className="h-full bg-warning" style={{ width: `${share(sales.retail.net) * 100}%` }} />
                 </div>
                 <div className="mt-1.5 flex justify-between text-xs text-muted tabular-nums">
                     <span>
-                        {t('orders.sale_types.wholesale')} {percent(sales.wholesale.amount)}
+                        {t('orders.sale_types.wholesale')} {percent(sales.wholesale.net)}
                     </span>
                     <span>
-                        {t('orders.sale_types.retail')} {percent(sales.retail.amount)}
+                        {t('orders.sale_types.retail')} {percent(sales.retail.net)}
                     </span>
                 </div>
             </div>
@@ -154,13 +178,14 @@ export function SalesByTypePanels({ sales, wholesaleHint, retailHint }: { sales:
                         </Badge>
                         {wholesaleHint && <span className="text-xs text-muted">{wholesaleHint}</span>}
                     </div>
-                    <p className="text-2xl font-semibold tabular-nums">{money(sales.wholesale.amount)}</p>
+                    {amount(sales.wholesale)}
                     <div className="mt-2 divide-y divide-line">
                         <Line label={t('admin/reports.item_details.sold')}>
                             {sales.wholesale.packets !== null ? t('admin/catalog.sales.packets', { count: number(sales.wholesale.packets) }) : t('admin/catalog.sales.pieces', { count: number(sales.wholesale.pieces) })}
                             <span className="ms-1.5 text-xs font-normal text-muted">{t('admin/catalog.sales.equals_dozens', { dozens: number(sales.wholesale.dozens) })}</span>
                         </Line>
                         <Line label={t('admin/catalog.sales.orders')}>{number(sales.wholesale.orders)}</Line>
+                        {discount(sales.wholesale)}
                         {profit(sales.wholesale.profit)}
                     </div>
                 </div>
@@ -171,13 +196,14 @@ export function SalesByTypePanels({ sales, wholesaleHint, retailHint }: { sales:
                         </Badge>
                         {retailHint && <span className="text-xs text-muted">{retailHint}</span>}
                     </div>
-                    <p className="text-2xl font-semibold tabular-nums">{money(sales.retail.amount)}</p>
+                    {amount(sales.retail)}
                     <div className="mt-2 divide-y divide-line">
                         <Line label={t('admin/reports.item_details.sold')}>
                             {t('admin/catalog.sales.pieces', { count: number(sales.retail.pieces) })}
                             <span className="ms-1.5 text-xs font-normal text-muted">{t('admin/catalog.sales.equals_dozens', { dozens: number(sales.retail.dozens) })}</span>
                         </Line>
                         <Line label={t('admin/catalog.sales.orders')}>{number(sales.retail.orders)}</Line>
+                        {discount(sales.retail)}
                         {profit(sales.retail.profit)}
                     </div>
                 </div>

@@ -846,10 +846,11 @@ class Item extends BaseModel
     /**
      * What each sale type sold of this item, since the beginning or inside the period: the wholesale by the packet and the retail
      * by the piece, each with its pieces, its dozens, its amount (the lines' total prices, as the item sales report counts them),
-     * the profit its lines froze, and the orders it was sold on. Deleted orders and deleted lines are not counted.
+     * the lines' shares of their orders' discounts, what the amount came to after them (net), the profit its lines froze (after
+     * the discount), and the orders it was sold on. Deleted orders and deleted lines are not counted.
      * This is the only definition of the sales of an item by sale type.
      *
-     * @return array{wholesale: array{packets: ?float, pieces: int, dozens: float, amount: float, orders: int, profit: float}, retail: array{pieces: int, dozens: float, amount: float, orders: int, profit: float}}
+     * @return array{wholesale: array{packets: ?float, pieces: int, dozens: float, amount: float, discount: float, net: float, orders: int, profit: float}, retail: array{pieces: int, dozens: float, amount: float, discount: float, net: float, orders: int, profit: float}}
      */
     public function salesByType(?Period $period = null): array
     {
@@ -860,7 +861,7 @@ class Item extends BaseModel
 
         $sales = ($period?->applyTo($query, 'orders.date') ?? $query)
             ->toBase()
-            ->selectRaw('orders.sale_type, sum(order_items.pieces) as pieces, sum(order_items.total_price) as amount, sum(order_items.profit) as profit, count(distinct order_items.order_id) as orders')
+            ->selectRaw('orders.sale_type, sum(order_items.pieces) as pieces, sum(order_items.total_price) as amount, sum(order_items.discount) as discount, sum(order_items.profit) as profit, count(distinct order_items.order_id) as orders')
             ->groupBy('orders.sale_type')
             ->get()
             ->keyBy('sale_type');
@@ -868,11 +869,15 @@ class Item extends BaseModel
         $ofType = function (OrderSaleType $type) use ($sales): array {
             $sale = $sales->get($type->value);
             $pieces = (int) ($sale->pieces ?? 0);
+            $amount = round((float) ($sale->amount ?? 0), 2);
+            $discount = round((float) ($sale->discount ?? 0), 2);
 
             return [
                 'pieces' => $pieces,
                 'dozens' => round($pieces / self::PIECES_IN_A_DOZEN, 2),
-                'amount' => (float) ($sale->amount ?? 0),
+                'amount' => $amount,
+                'discount' => $discount,
+                'net' => round($amount - $discount, 2),
                 'orders' => (int) ($sale->orders ?? 0),
                 'profit' => (float) ($sale->profit ?? 0),
             ];
