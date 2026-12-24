@@ -37,6 +37,11 @@ return [
 
     'chrome' => [
         'path' => env('CHROME_PATH'),
+        'no_sandbox' => (bool) env('CHROME_NO_SANDBOX', false),
+    ],
+
+    'node' => [
+        'path' => env('NODE_BINARY'),
     ],
 
 ];

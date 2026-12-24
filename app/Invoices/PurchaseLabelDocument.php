@@ -9,7 +9,6 @@ use App\Models\LensPower;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
 use Picqer\Barcode\BarcodeGeneratorSVG;
-use Spatie\Browsershot\Browsershot;
 
 /**
  * The carton label of one purchase invoice. It goes to the supplier's factory, which sticks it on the invoice's cartons.
@@ -81,16 +80,9 @@ class PurchaseLabelDocument
      */
     public function pdf(Invoice $invoice): string
     {
-        $browsershot = Browsershot::html($this->view($invoice)->render())
-            ->showBackground()
+        return PdfBrowser::page($this->view($invoice)->render())
             ->paperSize(100, 150)
             ->margins(0, 0, 0, 0)
-            ->timeout(60);
-
-        if (is_string($chrome = config('services.chrome.path')) && $chrome !== '') {
-            $browsershot->setChromePath($chrome);
-        }
-
-        return $browsershot->pdf();
+            ->pdf();
     }
 }

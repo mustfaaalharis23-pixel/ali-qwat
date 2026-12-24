@@ -10,7 +10,6 @@ use App\Models\OrderItem;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Number;
-use Spatie\Browsershot\Browsershot;
 
 /**
  * The printable invoice of one order. There is one document only: the panel prints it from the screen and the
@@ -51,13 +50,7 @@ class InvoiceDocument
      */
     public function pdf(Order $order, string $format = 'a4'): string
     {
-        $browsershot = Browsershot::html($this->view($order, $format)->render())
-            ->showBackground()
-            ->timeout(60);
-
-        if (is_string($chrome = config('services.chrome.path')) && $chrome !== '') {
-            $browsershot->setChromePath($chrome);
-        }
+        $browsershot = PdfBrowser::page($this->view($order, $format)->render());
 
         $format === 'pos'
             ? $browsershot->paperSize(80, 297)->margins(0, 0, 0, 0)
