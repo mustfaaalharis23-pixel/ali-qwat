@@ -2,6 +2,8 @@
 
 return [
     'packet_size' => ':pieces pieces',
+    'other_packet' => 'Other number',
+    'other_packet_pieces' => 'Pieces',
     'label' => 'Item',
     'plural_label' => 'Items',
     'navigation_label' => 'Items',
@@ -89,7 +91,7 @@ return [
     'hints' => [
         'piece_sale_price' => 'Left empty, a piece sells at the dozen\'s price ÷ 12 (:value). That is a division only; you can type its own price.',
         'piece_sale_price_own' => 'The item\'s own piece price. Clear it to go back to the dozen\'s price ÷ 12.',
-        'pieces_per_packet' => 'How many pieces one packet of this item holds: 20 or 24. The item is sold by the whole packet only, and its packet never changes.',
+        'pieces_per_packet' => 'How many pieces one packet of this item holds: 20 or 24, or choose “Other number” and type it. The item is sold by the whole packet only, and its packet never changes.',
         'piece_price' => 'A piece :value',
         'cost_price' => 'Where it comes from: the final cost of one piece in dollars (its price + its transport) × 12 on the last purchase invoice both sides confirmed. The system writes it; it is never typed.',
     ],

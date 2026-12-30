@@ -3,6 +3,7 @@ import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Download, Externa
 import { cents, cn, number } from '../../lib/format';
 import { useT } from '../../lib/i18n';
 import { Badge, Button, Empty, Skeleton } from '../../components/ui';
+import { MetricView } from '../../components/MetricCard';
 import { PageHeader } from '../../components/PageHeader';
 import { QueryError } from '../../pages/NotFound';
 import { TotalCards, useReport, useReportParams, type ReportTotal } from './shared';
@@ -22,6 +23,16 @@ interface Statement {
     month_names: string[];
     has_exclusions: boolean;
     cards: ReportTotal[];
+    /** The money that really came in from the customers in the month, and the profit in it. */
+    customers: {
+        key: string;
+        label: string;
+        value: number;
+        formatted: { number: string; currency: string | null };
+        tone: 'success' | 'danger' | null;
+        explanation: string;
+        example: string;
+    }[];
     revenue: {
         sales_profit: number;
         external: {
@@ -325,6 +336,21 @@ export function ProfitAndLossPage() {
                 <div className={cn('space-y-4', isFetching && 'opacity-60 transition-opacity')}>
                     <MonthPicker month={data.month} currentMonth={data.current_month} firstYear={data.first_year} monthNames={data.month_names} onChoose={(month) => update({ month })} />
                     <TotalCards totals={data.cards} />
+                    <section className="space-y-2.5">
+                        <h2 className="flex items-center gap-2.5 text-[14.5px] font-semibold">
+                            <span className="size-2 rounded-full bg-info" />
+                            {t('filament/reports/profit_and_loss.sections.customers')}
+                        </h2>
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            {data.customers.map((card) => (
+                                <MetricView
+                                    key={card.key}
+                                    metric={{ label: card.label, value: { number: card.formatted.number, currency: card.formatted.currency }, range: '', ranges: [], explanation: card.explanation, example: card.example }}
+                                    tone={card.tone ?? undefined}
+                                />
+                            ))}
+                        </div>
+                    </section>
 
                     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                         <Side title={t('filament/reports/profit_and_loss.sections.revenue')} tone="success" total={accounting(data.revenue.total)}>

@@ -36,11 +36,15 @@ class Item extends BaseModel
     private const NO_STOCK = 0.0001;
 
     /**
-     * The pieces a packet can hold. An item is packed in one of them, and its packet never changes.
+     * The usual pieces a packet holds, offered first. The item form also takes any other whole number typed by hand, up to
+     * MAX_PIECES_PER_PACKET; the item Excel and the color sets still take these only. An item's packet never changes.
      *
      * @var list<int>
      */
     public const PACKET_SIZES = [20, 24];
+
+    /** The most pieces a packet typed by hand on the item form may hold. */
+    public const MAX_PIECES_PER_PACKET = 9999;
 
     /** @use HasFactory<ItemFactory> */
     use HasFactory, SoftDeletes;

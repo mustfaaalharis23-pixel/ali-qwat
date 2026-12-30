@@ -103,6 +103,7 @@ return [
         'dozens' => ':value dozens',
         'packets' => ':value packets',
         'packets_label' => 'Packets',
+        'dozens_label' => 'Dozens',
         'packet_size' => 'Packet size: :pieces',
         'pieces_and_dozens' => ':pieces pieces · :dozens dozens',
         'breakdown' => ':pieces pieces = :dozens dozens × :price',

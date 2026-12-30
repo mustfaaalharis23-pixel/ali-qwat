@@ -24,6 +24,7 @@ return [
         'revenue' => 'Revenue',
         'expenses' => 'Expenses',
         'summary' => 'Summary',
+        'customers' => 'Really received this month',
     ],
 
     'columns' => [
@@ -73,5 +74,18 @@ return [
         'purchases' => 'Total purchases',
         'sales_profit' => 'Sales profit',
         'sales_margin' => 'Profit margin on sales (%)',
+    ],
+
+    'customers' => [
+        'received' => [
+            'label' => 'Cash really received',
+            'explanation' => 'All the money that came in from the customers this month: the cash sales, and the postpaid payments by the date of the payment (down payments included). A postpaid sale that is not paid yet is not counted.',
+            'example' => 'Cash sales of $500, and a customer pays $300 of an old debt. Really received = $800.',
+        ],
+        'received_profit' => [
+            'label' => 'Profit in the cash received',
+            'explanation' => 'The profit in the money that came in this month: all the profit of the cash sales, and from each postpaid payment its share of the profit of the order it paid (payment × order profit ÷ order total). The expenses are not taken off.',
+            'example' => 'Cash sales of $500 with a $100 profit. A customer pays $300 of a postpaid order of $1,000 with a $200 profit, so the payment carries $60 of profit. Profit in the cash received = $160.',
+        ],
     ],
 ];

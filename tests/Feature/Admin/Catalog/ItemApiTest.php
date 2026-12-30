@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Storage;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Reader\XLSX\Reader;
 use OpenSpout\Writer\XLSX\Writer;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class ItemApiTest extends TestCase
@@ -112,8 +113,8 @@ class ItemApiTest extends TestCase
     }
 
     /**
-     * EN: A user with the permission creates an item with its image on the public disk; the image and a packet of 20 or 24 pieces are required.
-     * AR: اليوزر اللي عنده الصلاحية يضيف مادة وصورتها تنحفظ عالقرص العام؛ الصورة وباكيت 20 أو 24 قطعة مطلوبات.
+     * EN: A user with the permission creates an item with its image on the public disk; the image and the packet's packing are required.
+     * AR: اليوزر اللي عنده الصلاحية يضيف مادة وصورتها تنحفظ عالقرص العام؛ الصورة وتعبئة الباكيت مطلوبات.
      */
     public function test_an_item_is_created_with_its_image(): void
     {
@@ -121,7 +122,7 @@ class ItemApiTest extends TestCase
         $supplier = Supplier::factory()->create();
         $this->actingAs($this->userWith('item.view', 'item.create'));
 
-        $this->postJson('/admin-api/items', ['name' => 'Frame', 'pieces_per_packet' => 22])
+        $this->postJson('/admin-api/items', ['name' => 'Frame'])
             ->assertJsonValidationErrors(['image', 'pieces_per_packet']);
 
         $id = $this->post('/admin-api/items', [
@@ -141,6 +142,48 @@ class ItemApiTest extends TestCase
         $this->assertSame($supplier->id, $item->supplier_id);
         Storage::disk('public')->assertExists($item->image);
         $this->assertStringStartsWith('items/', $item->image);
+    }
+
+    /**
+     * EN: An item's packing is not only 20 or 24: a number typed by hand, like 12, is saved on a new item, and 30 on an edit.
+     * AR: تعبئة المادة مو بس 20 أو 24: رقم ينكتب باليد، مثل 12، ينحفظ بالمادة الجديدة، و30 بالتعديل.
+     */
+    public function test_a_packing_typed_by_hand_is_saved(): void
+    {
+        Storage::fake('public');
+        $this->actingAs($this->userWith('item.view', 'item.create', 'item.update'));
+
+        $id = $this->post('/admin-api/items', ['name' => 'Frame', 'pieces_per_packet' => 12, 'image' => UploadedFile::fake()->image('frame.png')], ['Accept' => 'application/json'])
+            ->assertCreated()
+            ->json('data.id');
+        $this->assertSame(12, Item::query()->findOrFail($id)->pieces_per_packet);
+
+        $this->post("/admin-api/items/{$id}", ['_method' => 'PUT', 'name' => 'Frame', 'pieces_per_packet' => 30], ['Accept' => 'application/json'])->assertOk();
+        $this->assertSame(30, Item::query()->findOrFail($id)->pieces_per_packet);
+    }
+
+    /**
+     * EN: A packing typed by hand must be a whole number from 1 to 9999: zero, a negative, a fraction or a bigger number is refused with its message, and the item keeps its packing.
+     * AR: التعبئة اللي تنكتب باليد لازم رقم صحيح من 1 لـ 9999: الصفر، والسالب، والكسر، والرقم الأكبر ينرفضون برسالتهم، والمادة تبقى على تعبئتها.
+     */
+    #[TestWith([0, 'min'])]
+    #[TestWith([-3, 'min'])]
+    #[TestWith([2.5, 'integer'])]
+    #[TestWith([10000, 'max'])]
+    public function test_a_packing_out_of_range_is_refused(int|float $packing, string $rule): void
+    {
+        $item = Item::factory()->create(['name' => 'Frame', 'pieces_per_packet' => 24]);
+        $this->actingAs($this->userWith('item.view', 'item.update'));
+        $attribute = __('filament/resources/item.fields.pieces_per_packet');
+        $message = match ($rule) {
+            'min' => __('validation.min.numeric', ['attribute' => $attribute, 'min' => 1]),
+            'max' => __('validation.max.numeric', ['attribute' => $attribute, 'max' => 9999]),
+            'integer' => __('validation.integer', ['attribute' => $attribute]),
+        };
+
+        $this->post("/admin-api/items/{$item->id}", ['_method' => 'PUT', 'name' => 'Frame', 'pieces_per_packet' => $packing], ['Accept' => 'application/json'])
+            ->assertJsonValidationErrors(['pieces_per_packet' => $message]);
+        $this->assertSame(24, $item->fresh()->pieces_per_packet);
     }
 
     /**

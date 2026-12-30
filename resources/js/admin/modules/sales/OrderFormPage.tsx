@@ -567,6 +567,21 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                     )}
 
                     <div className="space-y-4 border-t border-line px-5 py-4">
+                        {cartLines.length > 0 && (
+                            <div className="grid grid-cols-2 gap-2">
+                                {[
+                                    retail
+                                        ? { label: checkout('pieces_label'), value: cartLines.reduce((sum, line) => sum + line.pieces, 0) }
+                                        : { label: checkout('packets_label'), value: cartLines.reduce((sum, line) => sum + line.packets, 0) },
+                                    { label: checkout('dozens_label'), value: cartLines.reduce((sum, line) => sum + line.pieces, 0) / 12 },
+                                ].map((count) => (
+                                    <div key={count.label} className="rounded-xl border border-line bg-subtle/60 px-3 py-2">
+                                        <p className="text-xs text-muted">{count.label}</p>
+                                        <p className="mt-0.5 text-lg font-semibold tabular-nums">{summary ? number(count.value) : '—'}</p>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                         <div className="flex items-center justify-between gap-3 rounded-xl bg-info-soft/60 px-3 py-2.5">
                             <div className="min-w-0">
                                 <p className="text-[13px] font-medium">{field('dinar_rate')}</p>

@@ -153,6 +153,30 @@ class Order extends BaseModel
     }
 
     /**
+     * The sales of the period read in one query, for a statement that needs them all: salesAmount(), salesProfit(), and the
+     * cash sales of sales() with no cashier and their profit. They are the same sums, worked out the same way.
+     *
+     * @return array{amount: float, profit: float, cash: float, cash_profit: float}
+     */
+    public static function salesSums(Period $period): array
+    {
+        $cash = OrderPaymentType::Cash->value;
+        $sums = $period->applyTo(static::query(), 'date')
+            ->toBase()
+            ->selectRaw('COALESCE(SUM(total_amount), 0) AS amount, COALESCE(SUM(profit), 0) AS profit')
+            ->selectRaw('COALESCE(SUM(CASE WHEN payment_type = ? THEN total_amount END), 0) AS cash', [$cash])
+            ->selectRaw('COALESCE(SUM(CASE WHEN payment_type = ? THEN profit END), 0) AS cash_profit', [$cash])
+            ->first();
+
+        return [
+            'amount' => (float) $sums->amount,
+            'profit' => (float) $sums->profit,
+            'cash' => (float) $sums->cash,
+            'cash_profit' => (float) $sums->cash_profit,
+        ];
+    }
+
+    /**
      * The debts of the customers: postpaid orders that still have a remaining. This is the only definition of a customer debt.
      *
      * @param  Builder<self>  $query

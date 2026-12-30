@@ -23,6 +23,7 @@ use Carbon\CarbonImmutable;
  * The revenue side is the profit the sales froze the moment they were sold, plus the external revenues.
  * The expense side is the operating expenses, one row per general description, and every line under it opens in place
  * with a link to its own invoice.
+ * Under the four cards, the money that really came in from the customers in the month and the profit in it.
  * The summary puts the net profit against what the company is really worth: what it was worth at the start of the
  * period, plus the net profit, plus the capital the partners moved, must be what it is worth at the end. When it is
  * not, the report says so, and the two value rows open what they are made of.
@@ -179,6 +180,10 @@ class ProfitAndLossReport extends Report
                 ? __('filament/reports/profit_and_loss.rows.'.($statement->isMatched() ? 'matched' : 'not_matched'))
                 : __('filament/reports/profit_and_loss.exclusions.not_checked'),
         );
+
+        $customers = __('filament/reports/profit_and_loss.sections.customers');
+        $rows[] = $this->row($customers, __('filament/reports/profit_and_loss.customers.received.label'), $statement->receivedFromCustomers());
+        $rows[] = $this->row($customers, __('filament/reports/profit_and_loss.customers.received_profit.label'), $statement->profitOfWhatWasReceived());
 
         return $rows;
     }

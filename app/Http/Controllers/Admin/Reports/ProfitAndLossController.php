@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Admin\Reports;
 
 use App\Http\Controllers\Controller;
 use App\Metrics\CompanyValue;
+use App\Metrics\Currency;
+use App\Metrics\FormattedValue;
 use App\Metrics\ProfitAndLoss;
 use App\Reports\ProfitAndLossReport;
 use Carbon\CarbonImmutable;
@@ -43,6 +45,7 @@ class ProfitAndLossController extends Controller
             'excluded_revenues' => $report->excludedRevenues,
             'excluded_expenses' => $report->excludedExpenses,
             'cards' => $cards,
+            'customers' => $this->customerCards($statement),
             'revenue' => [
                 'sales_profit' => $statement->salesProfit,
                 'external' => array_map(fn (array $revenue): array => [
@@ -135,6 +138,35 @@ class ProfitAndLossController extends Controller
         $report->excludedExpenses = array_values(array_unique(array_map('intval', $validated['excluded_expenses'] ?? [])));
 
         return [$report, $month];
+    }
+
+    /**
+     * The two cards of the money that really came in from the customers in the month and the profit in it, each with what it means
+     * and an example.
+     *
+     * @return list<array{key: string, value: float, formatted: array{number: string, currency: ?string}, tone: ?string, explanation: string, example: string}>
+     */
+    private function customerCards(ProfitAndLoss $statement): array
+    {
+        $amounts = [
+            'received' => [$statement->receivedFromCustomers(), null],
+            'received_profit' => [$statement->profitOfWhatWasReceived(), $statement->profitOfWhatWasReceived() < 0 ? 'danger' : 'success'],
+        ];
+
+        return array_map(function (string $key) use ($amounts): array {
+            [$amount, $tone] = $amounts[$key];
+            $formatted = FormattedValue::of($amount, Currency::UsDollar);
+
+            return [
+                'key' => $key,
+                'label' => __("filament/reports/profit_and_loss.customers.{$key}.label"),
+                'value' => $amount,
+                'formatted' => ['number' => $formatted->number, 'currency' => $formatted->currency],
+                'tone' => $tone,
+                'explanation' => __("filament/reports/profit_and_loss.customers.{$key}.explanation"),
+                'example' => __("filament/reports/profit_and_loss.customers.{$key}.example"),
+            ];
+        }, array_keys($amounts));
     }
 
     /**

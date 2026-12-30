@@ -403,7 +403,8 @@ class ItemController extends Controller
     /**
      * The fields of the item form. The image is required on a new item; an item being edited keeps its image unless
      * a new one is sent. A sale price left empty is saved as 0, to be set later. A piece price left empty is saved as none, so a
-     * piece sells at the dozen's price ÷ 12. The category is optional, and a deleted category cannot be chosen.
+     * piece sells at the dozen's price ÷ 12. The category is optional, and a deleted category cannot be chosen. The packet holds 20
+     * or 24 pieces, or any whole number typed by hand up to Item::MAX_PIECES_PER_PACKET.
      *
      * @return array<string, mixed>
      */
@@ -417,7 +418,7 @@ class ItemController extends Controller
             'supplier_id' => ['nullable', 'integer', Rule::exists(Supplier::class, 'id')],
             'item_category_id' => ['nullable', 'integer', Rule::exists(ItemCategory::class, 'id')->withoutTrashed()],
             'image' => [$item === null ? 'required' : 'nullable', 'image', 'mimes:jpeg,png,webp', 'max:2048'],
-            'pieces_per_packet' => ['required', 'integer', Rule::in(Item::PACKET_SIZES)],
+            'pieces_per_packet' => ['required', 'integer', 'min:1', 'max:'.Item::MAX_PIECES_PER_PACKET],
             'description' => ['nullable', 'string'],
             'is_active' => ['sometimes', 'boolean'],
             'sale_price' => ['nullable', 'numeric', 'min:0'],

@@ -103,6 +103,7 @@ return [
         'dozens' => ':value درزن',
         'packets' => ':value باكيت',
         'packets_label' => 'عدد الباكيتات',
+        'dozens_label' => 'عدد الدرازن',
         'packet_size' => 'تعبئة الباكيت: :pieces',
         'pieces_and_dozens' => ':pieces قطعة · :dozens درزن',
         'breakdown' => ':pieces قطعة = :dozens درزن × :price',

@@ -109,6 +109,7 @@ return [
         'dozens' => ':value 打',
         'packets' => ':value 包',
         'packets_label' => '包数',
+        'dozens_label' => '打数',
         'packet_size' => '每包数量：:pieces',
         'pieces_and_dozens' => ':pieces 副 · :dozens 打',
         'breakdown' => ':pieces 副 = :dozens 打 × :price',

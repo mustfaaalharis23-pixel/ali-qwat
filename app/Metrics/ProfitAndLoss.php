@@ -2,6 +2,7 @@
 
 namespace App\Metrics;
 
+use App\Models\CustomerPayment;
 use App\Models\GeneralDescription;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
@@ -52,6 +53,10 @@ readonly class ProfitAndLoss
         public Period $period,
         public float $salesProfit,
         public float $salesAmount,
+        public float $cashSales,
+        public float $cashSalesProfit,
+        public float $postpaidPaymentsReceived,
+        public float $postpaidPaymentsProfit,
         public float $purchasesAmount,
         public array $externalRevenues,
         public array $expenseGroups,
@@ -71,11 +76,17 @@ readonly class ProfitAndLoss
     {
         $exclusions ??= new Exclusions;
         $expenseLines = self::expenseLines($period);
+        $sales = Order::salesSums($period);
+        $payments = CustomerPayment::receivedIn($period);
 
         return new self(
             period: $period,
-            salesProfit: Order::salesProfit($period),
-            salesAmount: Order::salesAmount($period),
+            salesProfit: $sales['profit'],
+            salesAmount: $sales['amount'],
+            cashSales: $sales['cash'],
+            cashSalesProfit: $sales['cash_profit'],
+            postpaidPaymentsReceived: $payments['amount'],
+            postpaidPaymentsProfit: $payments['profit'],
             purchasesAmount: Invoice::purchasesAmount($period),
             externalRevenues: self::externalRevenues($period, $exclusions),
             expenseGroups: self::expenseGroups($expenseLines, $exclusions),
@@ -85,6 +96,24 @@ readonly class ProfitAndLoss
             valueAtEnd: CompanyValue::at($period->end ?? CarbonImmutable::now()),
             exclusions: $exclusions,
         );
+    }
+
+    /**
+     * The money the period really brought in from its customers: the cash sales, paid when they were sold, and what the
+     * customers paid on their postpaid orders, down payments included. A postpaid sale counts here only when it is paid.
+     */
+    public function receivedFromCustomers(): float
+    {
+        return round($this->cashSales + $this->postpaidPaymentsReceived, 2);
+    }
+
+    /**
+     * The profit in the money the period really brought in: all the profit of the cash sales, and from each postpaid payment its
+     * share of the profit of the order it paid. The operating expenses are not taken off.
+     */
+    public function profitOfWhatWasReceived(): float
+    {
+        return round($this->cashSalesProfit + $this->postpaidPaymentsProfit, 2);
     }
 
     /**

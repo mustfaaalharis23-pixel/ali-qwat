@@ -120,6 +120,31 @@ class CustomerPayment extends BaseModel
     }
 
     /**
+     * The money the customers paid on their postpaid orders inside the period, by the date of the payment, and the profit in it:
+     * the down payments included, whoever holds the money now. Each part of a payment carries the profit of the order it paid,
+     * by its share of the order's total amount. Deleted payments are not counted.
+     * This is the only definition of what the postpaid sales brought in.
+     *
+     * @return array{amount: float, profit: float}
+     */
+    public static function receivedIn(Period $period): array
+    {
+        $profitShares = CustomerPaymentOrder::query()
+            ->toBase()
+            ->join('orders', 'orders.id', '=', 'customer_payment_orders.order_id')
+            ->groupBy('customer_payment_orders.customer_payment_id')
+            ->selectRaw('customer_payment_orders.customer_payment_id, SUM(customer_payment_orders.amount * orders.profit / NULLIF(orders.total_amount, 0)) AS profit');
+
+        $sums = $period->applyTo(static::query(), 'customer_payments.date')
+            ->toBase()
+            ->leftJoinSub($profitShares, 'shares', 'shares.customer_payment_id', '=', 'customer_payments.id')
+            ->selectRaw('COALESCE(SUM(customer_payments.amount), 0) AS amount, COALESCE(SUM(shares.profit), 0) AS profit')
+            ->first();
+
+        return ['amount' => round((float) $sums->amount, 2), 'profit' => round((float) $sums->profit, 2)];
+    }
+
+    /**
      * The money of the payments held inside the period, on whoever took them, or on one holder only.
      * This is the only definition of the held payments box.
      */

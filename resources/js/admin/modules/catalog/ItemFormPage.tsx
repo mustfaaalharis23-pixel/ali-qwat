@@ -16,6 +16,7 @@ import { QueryError } from '../../pages/NotFound';
 import { ITEM_INVALIDATE } from './ItemActions';
 import { ItemThumb, type ItemRow } from './ItemsPage';
 
+/** The usual packets (Item::PACKET_SIZES), offered first; any other packet is typed by hand. */
 const PACKET_SIZES = [20, 24];
 
 interface ItemValues extends Record<string, unknown> {
@@ -52,6 +53,8 @@ function ItemForm({ item, canSeeTheCost }: { item: ItemRow | null; canSeeTheCost
         piece_sale_price: item?.piece_sale_price != null ? String(item.piece_sale_price) : '',
     });
     const actions = useRecordActions<ItemRow>('/items', { label: (record) => record.name, onDeleted: () => navigate('/items') });
+    /** Whether the packet is typed by hand instead of being one of the usual sizes. */
+    const [typesPacket, setTypesPacket] = useState(() => Boolean(item?.pieces_per_packet) && !PACKET_SIZES.includes(Number(item?.pieces_per_packet)));
 
     const save = useSave(
         (values: ItemValues) => {
@@ -179,14 +182,41 @@ function ItemForm({ item, canSeeTheCost }: { item: ItemRow | null; canSeeTheCost
                         </Field>
                         <Field label={t('filament/resources/item.fields.pieces_per_packet')} hint={t('filament/resources/item.hints.pieces_per_packet')} error={form.errors.pieces_per_packet} required>
                             {(id) => (
-                                <Select
-                                    id={id}
-                                    value={form.values.pieces_per_packet}
-                                    onChange={(event) => form.set('pieces_per_packet', event.target.value)}
-                                    placeholder={t('admin.form.choose')}
-                                    options={PACKET_SIZES.map((size) => ({ value: String(size), label: t('filament/resources/item.packet_size', { pieces: size }) }))}
-                                    invalid={Boolean(form.errors.pieces_per_packet)}
-                                />
+                                <div className="flex gap-2">
+                                    <Select
+                                        id={id}
+                                        className={typesPacket ? 'w-1/2' : undefined}
+                                        value={typesPacket ? 'other' : form.values.pieces_per_packet}
+                                        onChange={(event) => {
+                                            const other = event.target.value === 'other';
+                                            setTypesPacket(other);
+                                            form.set('pieces_per_packet', other ? '' : event.target.value);
+                                        }}
+                                        placeholder={t('admin.form.choose')}
+                                        options={[
+                                            ...PACKET_SIZES.map((size) => ({ value: String(size), label: t('filament/resources/item.packet_size', { pieces: size }) })),
+                                            { value: 'other', label: t('filament/resources/item.other_packet') },
+                                        ]}
+                                        invalid={Boolean(form.errors.pieces_per_packet)}
+                                    />
+                                    {typesPacket && (
+                                        <Input
+                                            type="number"
+                                            min={1}
+                                            max={9999}
+                                            step={1}
+                                            dir="ltr"
+                                            inputMode="numeric"
+                                            className="w-1/2"
+                                            aria-label={t('filament/resources/item.other_packet_pieces')}
+                                            placeholder={t('filament/resources/item.other_packet_pieces')}
+                                            value={form.values.pieces_per_packet}
+                                            onChange={(event) => form.set('pieces_per_packet', event.target.value)}
+                                            invalid={Boolean(form.errors.pieces_per_packet)}
+                                            autoFocus
+                                        />
+                                    )}
+                                </div>
                             )}
                         </Field>
                         <Field label={t('filament/resources/item.fields.description')} error={form.errors.description}>
