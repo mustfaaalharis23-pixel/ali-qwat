@@ -121,6 +121,7 @@ return [
         'discount_amount' => 'That is :amount',
         'discount_value' => 'Discount value',
         'discount_too_big' => 'The discount must be less than the total.',
+        'discount_makes_items_lose' => 'This discount makes these items sell at a loss: :items',
         'subtotal' => 'Before discount',
         'net_total' => 'Net total',
         'price_by_system' => 'The final price is set by the system at the sale',

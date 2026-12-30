@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\Item;
+use PHPUnit\Framework\Attributes\TestWith;
 
 class CheckoutCartApiTest extends SalesTestCase
 {
@@ -54,6 +55,73 @@ class CheckoutCartApiTest extends SalesTestCase
             ->assertJsonPath('summary.total', 4050)
             ->assertJsonPath('summary.lines.0.packets', 3)
             ->assertJsonPath('summary.lines.0.packetsLeft', 10);
+    }
+
+    /**
+     * EN: A discount that takes a line below its cost names that line's item in the summary, even though the whole order still
+     *     profits: 10 dozens at 105 that cost 100 take 105 of a 135 discount and lose 55, while the line at 300 that cost 100 keeps 170.
+     * AR: الخصم اللي ينزّل بند تحت كلفته يطلع اسم مادته بالملخص، حتى لو الطلب كله بعده رابح: 10 درزن بـ 105 كلفتها 100 ياخذن
+     *     105 من خصم 135 ويخسرن 55، والبند اللي بـ 300 وكلفته 100 يبقى رابح 170.
+     */
+    public function test_a_discount_that_makes_a_line_lose_names_its_item(): void
+    {
+        $thin = Item::factory()->stocked(20, 100)->create(['name' => 'Thin margin', 'sale_price' => 105, 'pieces_per_packet' => 12]);
+        $wide = Item::factory()->stocked(20, 100)->create(['name' => 'Wide margin', 'sale_price' => 300, 'pieces_per_packet' => 12]);
+
+        $this->actingAs($this->superUser())->postJson('/admin-api/orders/checkout', [
+            'cart' => [
+                ['item_id' => $thin->id, 'lens_power_id' => null, 'colors' => [], 'packets' => 10],
+                ['item_id' => $wide->id, 'lens_power_id' => null, 'colors' => [], 'packets' => 1],
+            ],
+            'discount_percent' => 10,
+        ])
+            ->assertOk()
+            ->assertJsonPath('summary.losingItems', ['Thin margin']);
+    }
+
+    /**
+     * EN: No item is named without a discount, or with a discount every line can bear: 2% takes 21 of the thin line's 50 profit.
+     * AR: ما تطلع أي مادة بدون خصم، أو بخصم كل البنود تتحمله: 2% ياخذ 21 من ربح البند الضعيف اللي هو 50.
+     */
+    #[TestWith([null])]
+    #[TestWith([2])]
+    public function test_no_item_is_named_when_every_line_still_profits(?int $discountPercent): void
+    {
+        $thin = Item::factory()->stocked(20, 100)->create(['name' => 'Thin margin', 'sale_price' => 105, 'pieces_per_packet' => 12]);
+
+        $this->actingAs($this->superUser())->postJson('/admin-api/orders/checkout', [
+            'cart' => [['item_id' => $thin->id, 'lens_power_id' => null, 'colors' => [], 'packets' => 10]],
+            'discount_percent' => $discountPercent,
+        ])
+            ->assertOk()
+            ->assertJsonPath('summary.losingItems', []);
+    }
+
+    /**
+     * EN: On an edit, a saved line is checked against the cost it was sold at, not its item's cost of now: the item now costs 200,
+     *     but the line sold at a cost of 100 still profits after a 2% discount, so it is not named.
+     * AR: بالتعديل، البند المحفوظ ينفحص على الكلفة اللي انباع بيها، مو كلفة مادته هسه: المادة هسه كلفتها 200، بس البند انباع
+     *     بكلفة 100 ويبقى رابح بعد خصم 2%، فما يطلع اسمه.
+     */
+    public function test_a_saved_line_is_checked_against_the_cost_it_was_sold_at(): void
+    {
+        $thin = Item::factory()->stocked(20, 100)->create(['name' => 'Thin margin', 'sale_price' => 105, 'pieces_per_packet' => 12]);
+        $this->actingAs($this->superUser());
+        $id = $this->postJson('/admin-api/orders', [
+            'customer_id' => Customer::factory()->create()->id,
+            'payment_type' => 'cash',
+            'date' => '2026-09-10',
+            'lines' => [['item_id' => $thin->id, 'packets' => 10]],
+        ])->assertCreated()->json('data.id');
+        $thin->forceFill(['cost_price' => 200])->save();
+
+        $this->postJson('/admin-api/orders/checkout', [
+            'order_id' => $id,
+            'cart' => [['item_id' => $thin->id, 'lens_power_id' => null, 'colors' => [], 'packets' => 10]],
+            'discount_percent' => 2,
+        ])
+            ->assertOk()
+            ->assertJsonPath('summary.losingItems', []);
     }
 
     /**

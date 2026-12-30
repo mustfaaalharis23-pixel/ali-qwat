@@ -121,6 +121,7 @@ return [
         'discount_amount' => 'يعني :amount',
         'discount_value' => 'قيمة الخصم',
         'discount_too_big' => 'الخصم لازم يكون أقل من المجموع.',
+        'discount_makes_items_lose' => 'هذا الخصم يخلي هاي المواد خسرانة: :items',
         'subtotal' => 'المجموع قبل الخصم',
         'net_total' => 'الصافي',
         'price_by_system' => 'السعر النهائي يحدده النظام وقت البيع',

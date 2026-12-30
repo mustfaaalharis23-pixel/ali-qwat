@@ -155,6 +155,8 @@ export interface CartSummary {
     discount: number;
     discountText: string;
     discountPercent: number | null;
+    /** The items whose lines the discount takes below their cost, by name only. */
+    losingItems: string[];
     total: number;
     totalText: string;
     dinarRate: number;

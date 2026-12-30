@@ -667,6 +667,12 @@ function CheckoutForm({ order }: { order: EditData | null }) {
                                         </p>
                                     )
                                 )}
+                                {!discountTooBig && summary && summary.losingItems.length > 0 && (
+                                    <p className="flex items-start gap-1.5 rounded-lg border border-danger/30 bg-danger-soft/60 px-2.5 py-2 text-xs font-medium text-danger">
+                                        <TriangleAlert className="mt-px size-3.5 shrink-0" />
+                                        {checkout('discount_makes_items_lose', { items: summary.losingItems.join(' · ') })}
+                                    </p>
+                                )}
                             </div>
 
                             <div className="flex items-center justify-between rounded-xl bg-success-soft px-3 py-3">

@@ -127,6 +127,7 @@ return [
         'discount_amount' => '即 :amount',
         'discount_value' => '折扣金额',
         'discount_too_big' => '折扣必须小于合计。',
+        'discount_makes_items_lose' => '此折扣会使以下商品亏损：:items',
         'subtotal' => '折扣前',
         'net_total' => '净额',
         'price_by_system' => '最终价格在销售时由系统确定',

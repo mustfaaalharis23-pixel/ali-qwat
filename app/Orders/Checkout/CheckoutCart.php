@@ -99,7 +99,7 @@ class CheckoutCart
     /**
      * The order's saved lines, read once.
      *
-     * @var array<string, array{item_id: int, lens_power_id: ?int, colors: list<array{color_id: int, pieces: float}>, pieces: int, packets: int, price: float, sold_color_id: ?int, total_dinars: ?float, display_piece_price_dinars: ?float}>|null
+     * @var array<string, array{item_id: int, lens_power_id: ?int, colors: list<array{color_id: int, pieces: float}>, pieces: int, packets: int, price: float, cost_price: float, sold_color_id: ?int, total_dinars: ?float, display_piece_price_dinars: ?float}>|null
      */
     private ?array $savedLines = null;
 
@@ -183,7 +183,7 @@ class CheckoutCart
     /**
      * The order's saved lines, keyed like the cart, each with its pieces, packets, and the price it was sold at.
      *
-     * @return array<string, array{item_id: int, lens_power_id: ?int, colors: list<array{color_id: int, pieces: float}>, pieces: int, packets: int, price: float, sold_color_id: ?int, total_dinars: ?float, display_piece_price_dinars: ?float}>
+     * @return array<string, array{item_id: int, lens_power_id: ?int, colors: list<array{color_id: int, pieces: float}>, pieces: int, packets: int, price: float, cost_price: float, sold_color_id: ?int, total_dinars: ?float, display_piece_price_dinars: ?float}>
      */
     public function savedLines(): array
     {
@@ -269,7 +269,7 @@ class CheckoutCart
      * and the sale's total before its discount, its discount (and the percent it was typed as), and what it comes to. A line the order already had keeps the price it was sold at; any other takes its item's sale price.
      * The totals come from the pieces, so a dozen that is not whole never shifts them.
      *
-     * @return array{quoteToken: string, lines: list<array<string, mixed>>, subtotal: float, subtotalText: string, discount: float, discountText: string, discountPercent: ?float, total: float, totalText: string, dinarRate: float, subtotalDinars: float, subtotalDinarsText: string, discountDinars: float, discountDinarsText: string, totalDinars: float, totalDinarsText: string}
+     * @return array{quoteToken: string, lines: list<array<string, mixed>>, subtotal: float, subtotalText: string, discount: float, discountText: string, discountPercent: ?float, losingItems: list<string>, total: float, totalText: string, dinarRate: float, subtotalDinars: float, subtotalDinarsText: string, discountDinars: float, discountDinarsText: string, totalDinars: float, totalDinarsText: string}
      */
     public function cartSummary(bool $lockItems = false): array
     {
@@ -284,10 +284,11 @@ class CheckoutCart
         $colorNames = Color::withTrashed()->pluck('name', 'id');
         $dinarRate = $this->dinarRate();
         $quotedLines = [];
+        $lineCosts = [];
 
         $lines = collect($this->cart)
             ->filter(fn (array $line): bool => $items->has($line['item_id']))
-            ->map(function (array $line, string $key) use ($items, $powers, $colorNames, $savedLines, $dinarRate, &$quotedLines): array {
+            ->map(function (array $line, string $key) use ($items, $powers, $colorNames, $savedLines, $dinarRate, &$quotedLines, &$lineCosts): array {
                 $item = $items[$line['item_id']];
                 $pieces = $this->isRetail() ? $line['pieces'] : $line['packets'] * (int) $item->pieces_per_packet;
                 $savedLine = $savedLines[$key] ?? null;
@@ -295,6 +296,7 @@ class CheckoutCart
                 [$piecePriceDinars, $totalDinars] = $this->linePricesInDinars($price, $pieces, $dinarRate, $savedLine);
                 $quotedLines[$key] = [$line['packets'], $pieces, $price, $piecePriceDinars, $totalDinars];
                 $total = round($totalDinars / ($dinarRate * 10), 2);
+                $lineCosts[$key] = round(($savedLine['cost_price'] ?? (float) ($item->cost_price ?? 0)) * $pieces / Item::PIECES_IN_A_DOZEN, 2);
                 $piecePrice = $price / Item::PIECES_IN_A_DOZEN;
                 $colors = $line['sold_color_id'] === null ? $line['colors'] : [['color_id' => $line['sold_color_id'], 'pieces' => $pieces]];
 
@@ -348,6 +350,7 @@ class CheckoutCart
             'discount' => $discount,
             'discountText' => $this->money($discount),
             'discountPercent' => $this->cartDiscountPercent,
+            'losingItems' => $this->itemsTheDiscountMakesLose($lines->all(), $lineCosts, $subtotal, $discount),
             'dinarRate' => $dinarRate,
             'subtotalDinars' => $subtotalDinars,
             'subtotalDinarsText' => $this->dinarsLabel($subtotalDinars),
@@ -358,6 +361,26 @@ class CheckoutCart
             'total' => $total,
             'totalText' => $this->money($total),
         ];
+    }
+
+    /**
+     * The items whose lines the discount takes below what they cost us, though the whole order may still profit: each line takes
+     * its share of the discount by its share of the total, as Order::applyDiscount spreads it. A saved line is held to the cost
+     * it was sold at, any other line to its item's cost of now. Only the names are given, never a cost.
+     *
+     * @param  list<array<string, mixed>>  $lines
+     * @param  array<string, float>  $lineCosts
+     * @return list<string>
+     */
+    private function itemsTheDiscountMakesLose(array $lines, array $lineCosts, float $subtotal, float $discount): array
+    {
+        if ($discount <= 0 || $subtotal <= 0) {
+            return [];
+        }
+
+        $losing = array_filter($lines, fn (array $line): bool => round($line['total'] - $discount * $line['total'] / $subtotal - $lineCosts[$line['key']], 2) < 0);
+
+        return array_values(array_unique(array_column($losing, 'name')));
     }
 
     /**
@@ -472,7 +495,7 @@ class CheckoutCart
     /**
      * The order's saved lines, keyed like the cart. A new sale has none.
      *
-     * @return array<string, array{item_id: int, lens_power_id: ?int, colors: list<array{color_id: int, pieces: float}>, pieces: int, packets: int, price: float, sold_color_id: ?int, total_dinars: ?float, display_piece_price_dinars: ?float}>
+     * @return array<string, array{item_id: int, lens_power_id: ?int, colors: list<array{color_id: int, pieces: float}>, pieces: int, packets: int, price: float, cost_price: float, sold_color_id: ?int, total_dinars: ?float, display_piece_price_dinars: ?float}>
      */
     private function linesOfThisOrder(): array
     {
@@ -490,6 +513,7 @@ class CheckoutCart
                     'pieces' => (int) $line->pieces,
                     'packets' => $line->package === Package::Piece ? 0 : (int) round($line->packets()),
                     'price' => (float) $line->price,
+                    'cost_price' => (float) $line->cost_price,
                     'total_dinars' => $line->total_dinars,
                     'display_piece_price_dinars' => $line->package === Package::Piece && $this->order->dinar_rate !== null
                         ? $line->retailUnitPriceInDinars($this->order->dinar_rate)
@@ -655,7 +679,7 @@ class CheckoutCart
     /**
      * The order's saved lines of the item.
      *
-     * @return list<array{item_id: int, lens_power_id: ?int, colors: list<array{color_id: int, pieces: float}>, pieces: int, packets: int, price: float, sold_color_id: ?int, total_dinars: ?float, display_piece_price_dinars: ?float}>
+     * @return list<array{item_id: int, lens_power_id: ?int, colors: list<array{color_id: int, pieces: float}>, pieces: int, packets: int, price: float, cost_price: float, sold_color_id: ?int, total_dinars: ?float, display_piece_price_dinars: ?float}>
      */
     private function ownLinesOf(Item $item): array
     {
