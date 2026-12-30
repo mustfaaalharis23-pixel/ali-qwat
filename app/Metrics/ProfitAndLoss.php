@@ -117,6 +117,14 @@ readonly class ProfitAndLoss
     }
 
     /**
+     * The net of the money the period really brought in: the profit in it, minus the operating expenses that are counted.
+     */
+    public function netOfWhatWasReceived(): float
+    {
+        return round($this->profitOfWhatWasReceived() - $this->totalExpenses(), 2);
+    }
+
+    /**
      * The revenue of the period: the profit of the sales and the external revenues together,
      * without the revenues that are left out.
      */

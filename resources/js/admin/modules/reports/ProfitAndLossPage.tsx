@@ -3,7 +3,7 @@ import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Download, Externa
 import { cents, cn, number } from '../../lib/format';
 import { useT } from '../../lib/i18n';
 import { Badge, Button, Empty, Skeleton } from '../../components/ui';
-import { MetricView } from '../../components/MetricCard';
+import { InfoButton, MetricView } from '../../components/MetricCard';
 import { PageHeader } from '../../components/PageHeader';
 import { QueryError } from '../../pages/NotFound';
 import { TotalCards, useReport, useReportParams, type ReportTotal } from './shared';
@@ -62,6 +62,8 @@ interface Statement {
     };
     summary: {
         net_profit: number;
+        /** The profit in the money really received, minus the expenses. */
+        received_net: number;
         capital_movement: number;
         value_at_start: CompanyValue;
         computed_value: number;
@@ -460,6 +462,19 @@ export function ProfitAndLossPage() {
                                             {t('filament/reports/profit_and_loss.rows.net_profit')} {afterExclusions}
                                         </td>
                                         <td className={cn('px-4 py-3 text-end num text-base font-semibold whitespace-nowrap', summary.net_profit < 0 ? 'text-danger' : 'text-success')}>{accounting(summary.net_profit)}</td>
+                                    </tr>
+                                    <tr className="border-t border-line bg-success-soft/30">
+                                        <td className="px-4 py-3 font-semibold">
+                                            <span className="inline-flex items-center gap-1">
+                                                {t('filament/reports/profit_and_loss.rows.received_net')}
+                                                <InfoButton
+                                                    title={t('filament/reports/profit_and_loss.rows.received_net')}
+                                                    explanation={t('filament/reports/profit_and_loss.received_net.explanation')}
+                                                    example={t('filament/reports/profit_and_loss.received_net.example')}
+                                                />
+                                            </span>
+                                        </td>
+                                        <td className={cn('px-4 py-3 text-end num text-base font-semibold whitespace-nowrap', summary.received_net < 0 ? 'text-danger' : 'text-success')}>{accounting(summary.received_net)}</td>
                                     </tr>
                                     <tr className="border-t border-line">
                                         <td className="px-4 py-2.5">{t('filament/reports/profit_and_loss.rows.capital_movement')}</td>

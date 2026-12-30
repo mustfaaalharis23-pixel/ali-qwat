@@ -167,6 +167,7 @@ class ProfitAndLossReport extends Report
 
         $rows[] = $this->row($expenses, __('filament/reports/profit_and_loss.rows.total_expenses'), $statement->totalExpenses());
         $rows[] = $this->row($summary, __('filament/reports/profit_and_loss.rows.net_profit'), $statement->netProfit());
+        $rows[] = $this->row($summary, __('filament/reports/profit_and_loss.rows.received_net'), $statement->netOfWhatWasReceived());
         $rows[] = $this->row($summary, __('filament/reports/profit_and_loss.rows.capital_movement'), $statement->capitalMovement);
         $rows[] = $this->row($summary, __('filament/reports/profit_and_loss.rows.value_at_start'), $statement->valueAtStart->total());
         $rows[] = $this->row($summary, __('filament/reports/profit_and_loss.rows.computed_value'), $statement->computedValue());

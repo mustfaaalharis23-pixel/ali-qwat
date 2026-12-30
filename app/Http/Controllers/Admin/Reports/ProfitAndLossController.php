@@ -75,6 +75,7 @@ class ProfitAndLossController extends Controller
             ],
             'summary' => [
                 'net_profit' => $statement->netProfit(),
+                'received_net' => $statement->netOfWhatWasReceived(),
                 'capital_movement' => $statement->capitalMovement,
                 'value_at_start' => $this->companyValue($statement->valueAtStart),
                 'computed_value' => $statement->computedValue(),

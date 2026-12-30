@@ -46,6 +46,7 @@ return [
         'total_revenue' => 'Total revenue',
         'total_expenses' => 'Total expenses',
         'net_profit' => 'Net profit',
+        'received_net' => 'Net of the cash really received (its profit − expenses)',
         'capital_movement' => 'Capital movement (in − out)',
         'value_at_start' => 'Company value at the start of the period',
         'computed_value' => 'Computed company value (start + net profit + capital)',
@@ -87,5 +88,10 @@ return [
             'explanation' => 'The profit in the money that came in this month: all the profit of the cash sales, and from each postpaid payment its share of the profit of the order it paid (payment × order profit ÷ order total). The expenses are not taken off.',
             'example' => 'Cash sales of $500 with a $100 profit. A customer pays $300 of a postpaid order of $1,000 with a $200 profit, so the payment carries $60 of profit. Profit in the cash received = $160.',
         ],
+    ],
+
+    'received_net' => [
+        'explanation' => 'The profit in the cash that really came in this month, minus the expenses of the month: the net profit of the money that came in, not of everything sold.',
+        'example' => 'Profit in the cash received $5,000, and expenses of the month $1,200. Net of the cash really received = $3,800.',
     ],
 ];
